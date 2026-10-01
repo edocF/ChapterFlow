@@ -1,0 +1,15 @@
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+.npm-cache/
+.npm-install-cache/
+*.log
+coverage/
+backend/.conda/
+backend/.env
+.superpowers/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+*.py[cod]
+*.egg-info/

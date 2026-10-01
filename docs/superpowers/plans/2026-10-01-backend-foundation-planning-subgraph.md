@@ -1,0 +1,532 @@
+# ChapterFlow 后端基础与 Planning Subgraph 实施计划
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Stop at every review gate and wait for user confirmation before continuing.
+
+**Goal:** 完成 ChapterFlow 后端第一段可运行纵切：创建学习任务，按需暂停等待诊断回答，形成用户状态，生成或修订 Roadmap，并持久化一个明确的下一章 topic。
+
+**Architecture:** FastAPI 只接收和校验请求；`LearningLoop` 负责启动或恢复 LangGraph；Planning Subgraph 由 `normalize_input → assess_learner → plan_roadmap` 三个节点组成。产品状态通过 SQLAlchemy 异步 Adapter 写入 PostgreSQL，Graph 状态由 `AsyncPostgresSaver` 单独保存。模型能力先放在可替换 Interface 后面，默认测试只使用 Fake Planning Model，不在本阶段绑定具体模型供应商。
+
+**Tech Stack:** Python 3.12、FastAPI、Pydantic 2、LangGraph、LangChain Core、SQLAlchemy 2 Async、Psycopg 3、Alembic、PostgreSQL、pytest、pytest-asyncio、HTTPX、Ruff、Pyright。
+
+**Spec:** `docs/design/backend-design.md`
+
+## Global Constraints
+
+- 本计划只完成后端基础、PostgreSQL、Planning Subgraph 和对应 API 纵切。
+- 不实现 ChapterWriter、`WriterInput`、Tavily、Pexels、Chapter Package 生命周期或前端接线。
+- `assess_learner` 只能写用户状态与证据；不能写 Roadmap 或选择章节 topic。
+- `plan_roadmap` 是 Roadmap 的唯一写入口，并负责输出明确的 `next_chapter_topic`。
+- Graph State 只保存当前运行字段与持久化对象 ID，不复制完整业务历史。
+- 产品表与 LangGraph checkpoint 共用 PostgreSQL 实例，但连接装配、表所有权和迁移职责分开。
+- 默认测试不访问真实模型；所有模型结果使用可注入 Fake，真实模型 Adapter 留到后续计划。
+- 本阶段不冻结 ChapterWriter 输入字段；任何 `WriterInput`、Context 裁剪或上一章连续性结构都不得顺手加入。
+- 当前目录不是 Git 仓库，因此不执行提交步骤；每个任务以测试、类型检查和迁移检查作为完成证据。
+- 实施分三段，每到 Review Gate 必须停止并让用户确认，不连续实现后续段落。
+
+## Review Focus
+
+- Planning Subgraph 的责任是否真的拆开，而不是把判断和规划重新塞回一个大节点。
+- 诊断问题能否通过 LangGraph interrupt 暂停，并使用同一 `thread_id` 恢复。
+- Roadmap 是否只有一个写入位置，且每个 `ready` 结果一定带非空 topic。
+- 产品 Repository 是否没有泄漏 SQLAlchemy Session、数据库连接或 checkpoint 类型。
+- 相同输入 ID 和学习事件 ID 是否幂等，不会重复生成证据或版本。
+- 暂未选择模型供应商时，领域层和 Graph 是否仍可被 Fake 稳定测试。
+
+---
+
+## 本计划完成后的边界
+
+```text
+POST 创建学习任务
+        │
+        ▼
+Planning Subgraph
+  normalize_input
+        │
+  assess_learner ── 信息不足 ── interrupt ── 等待诊断回答
+        │                                  │
+        └──────────────────────────────────┘
+        │ 信息足够
+        ▼
+  plan_roadmap
+        │
+        ▼
+持久化 learner state + roadmap version + next chapter topic
+        │
+        ▼
+返回 planning.ready / planning.complete / planning.failed
+```
+
+到这里停止。下一份计划才设计 ChapterWriter 输入协议和 ReAct 写章实现。
+
+## 文件结构
+
+```text
+backend/
+├── pyproject.toml
+├── alembic.ini
+├── .env.example
+├── README.md
+├── migrations/
+│   ├── env.py
+│   └── versions/
+│       └── 0001_create_planning_tables.py
+├── src/chapterflow/
+│   ├── __init__.py
+│   ├── main.py
+│   ├── config.py
+│   ├── api/
+│   │   ├── dependencies.py
+│   │   ├── errors.py
+│   │   └── routers/
+│   │       └── learning_tasks.py
+│   ├── contracts/
+│   │   ├── learning_event.py
+│   │   └── transport.py
+│   ├── learning_model/
+│   │   ├── models.py
+│   │   ├── planning.py
+│   │   └── repositories.py
+│   ├── learning_loop/
+│   │   ├── module.py
+│   │   ├── state.py
+│   │   └── planning/
+│   │       ├── graph.py
+│   │       ├── state.py
+│   │       ├── model.py
+│   │       └── nodes/
+│   │           ├── normalize_input.py
+│   │           ├── assess_learner.py
+│   │           └── plan_roadmap.py
+│   ├── observability/
+│   │   ├── observer.py
+│   │   └── structured_log.py
+│   └── persistence/
+│       ├── models.py
+│       ├── postgres.py
+│       ├── repositories.py
+│       └── checkpoint.py
+├── tests/
+│   ├── contract/
+│   ├── fakes/
+│   ├── integration/
+│   └── unit/
+
+contracts/
+└── learning-event.schema.json
+```
+
+## 第一段：工程基础与 PostgreSQL
+
+### Task 1：建立独立 Python 后端工程
+
+**Files:**
+- Create: `backend/pyproject.toml`
+- Create: `backend/.env.example`
+- Create: `backend/README.md`
+- Create: `backend/src/chapterflow/__init__.py`
+- Create: `backend/src/chapterflow/config.py`
+- Create: `backend/src/chapterflow/main.py`
+- Create: `backend/tests/unit/test_config.py`
+- Create: `backend/tests/integration/test_health.py`
+
+**Interfaces:**
+- `Settings` 读取 `DATABASE_URL`、`CHECKPOINT_DATABASE_URL`、`LOG_LEVEL`、`APP_ENV`。
+- `create_app(settings: Settings | None = None) -> FastAPI`，不得在 import 时连接数据库。
+- `GET /health` 只证明 HTTP 进程存活，不把数据库故障伪装成健康。
+- 提供 `test`、`lint`、`typecheck` 的 README 命令。
+
+- [x] **Step 1: 写配置和健康检查的失败测试**
+
+断言缺失必要配置时错误信息包含字段名；注入测试配置后，`GET /health` 返回固定产品状态，而不是触发数据库或模型调用。
+
+- [x] **Step 2: 运行测试并确认因模块不存在而失败**
+
+Run from `backend/`:
+
+```powershell
+python -m pytest tests/unit/test_config.py tests/integration/test_health.py -q
+```
+
+- [x] **Step 3: 建立最小工程和依赖**
+
+在 `pyproject.toml` 中声明运行依赖与 dev 依赖；使用 `src/` layout，启用 Ruff 与 Pyright 严格配置。不要创建 ChapterWriter 目录或空占位实现。
+
+- [x] **Step 4: 建立项目内 Conda 环境并安装**
+
+Run from `backend/`:
+
+```powershell
+conda create --prefix .\.conda python=3.12 pip -y
+.\.conda\python.exe -m pip install -e ".[dev]"
+```
+
+- [x] **Step 5: 运行本任务验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/unit/test_config.py tests/integration/test_health.py -q
+.\.conda\python.exe -m ruff check src tests
+.\.conda\python.exe -m pyright src
+```
+
+Expected: 测试、Lint 和类型检查全部通过。
+
+### Task 2：冻结第一批共享协议与领域类型
+
+**Files:**
+- Create: `contracts/learning-event.schema.json`
+- Create: `backend/src/chapterflow/contracts/learning_event.py`
+- Create: `backend/src/chapterflow/contracts/transport.py`
+- Create: `backend/src/chapterflow/learning_model/models.py`
+- Create: `backend/src/chapterflow/learning_model/planning.py`
+- Create: `backend/tests/contract/test_learning_event_schema.py`
+- Create: `backend/tests/unit/learning_model/test_models.py`
+
+**Interfaces:**
+- `LearningEvent` 与现有前端 `frontend/src/events/learning-events.ts` 字段一致。
+- `StartTask(topic, learning_goal, learner_message?, input_id)`。
+- `DiagnosticAnswerInput(type="diagnostic_answer", input_id, answers)`。
+- 本阶段只接收 `diagnostic_answer`；其他 `UserInput` 分支保留为明确的 `501/not implemented`，不能静默吞掉。
+- `LearnerState` 支持 Markdown 总结和结构化能力项。
+- `Roadmap`、`RoadmapNode`、`Evidence`、`PlanningResult` 均为纯领域类型，不导入 FastAPI、SQLAlchemy 或 LangGraph。
+- `PlanningResult.status` 只能是 `ready | complete | failed`；`ready` 必须校验非空 `next_chapter_topic`。
+
+- [ ] **Step 1: 写协议一致性和领域不变量的失败测试**
+
+覆盖前端样例事件可被 Python 模型解析、未知事件类型失败、重复或空 Roadmap topic 失败、`ready` 缺少 topic 失败。
+
+- [ ] **Step 2: 运行测试并确认失败**
+
+```powershell
+.\.conda\python.exe -m pytest tests/contract/test_learning_event_schema.py tests/unit/learning_model/test_models.py -q
+```
+
+- [ ] **Step 3: 编写 JSON Schema 与 Pydantic/领域模型**
+
+JSON Schema 是 `LearningEvent` 的语言无关事实来源；Python 模型验证同一字段集合。不要在本任务迁移 Chapter Package Schema，也不要定义 `WriterInput`。
+
+- [ ] **Step 4: 运行本任务验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/contract tests/unit/learning_model -q
+.\.conda\python.exe -m pyright src
+```
+
+Expected: 前端现有事件样例通过，领域不变量由构造时校验保证。
+
+### Task 3：建立产品数据表与 Repository seam
+
+**Files:**
+- Create: `backend/alembic.ini`
+- Create: `backend/migrations/env.py`
+- Create: `backend/migrations/versions/0001_create_planning_tables.py`
+- Create: `backend/src/chapterflow/learning_model/repositories.py`
+- Create: `backend/src/chapterflow/persistence/models.py`
+- Create: `backend/src/chapterflow/persistence/postgres.py`
+- Create: `backend/src/chapterflow/persistence/repositories.py`
+- Create: `backend/tests/fakes/repositories.py`
+- Create: `backend/tests/integration/persistence/test_postgres_repository.py`
+
+**Interfaces:**
+- `ProductRepository` 暴露领域操作，不暴露 Session：
+  - `create_task(...)`
+  - `get_task_context(task_id)`
+  - `append_learner_state(...)`
+  - `append_roadmap_version(...)`
+  - `store_input_once(task_id, input_id, payload)`
+  - `claim_run(task_id, run_id, expected_version)`
+  - `finish_run(task_id, run_id, status)`
+- 首次 migration 创建 `learning_tasks`、`learner_states`、`roadmap_versions`、`learning_events`、`evidence_batches`。
+- `chapters` 表留到 Chapter Package 协议计划，避免现在冻结错误字段。
+- `input_id`、`event_id` 建唯一约束；Roadmap 和 LearnerState 使用递增版本。
+- 行锁只存在于 `claim_run` 等短事务；Repository 返回后不能留下开启的事务。
+
+- [ ] **Step 1: 写 Fake Repository 契约测试和 PostgreSQL 集成测试**
+
+用同一组行为断言验证 Fake 与 PostgreSQL Adapter：重复 `input_id` 只保存一次；版本冲突返回领域错误；Roadmap 新版本不会覆盖旧版本。
+
+- [ ] **Step 2: 运行测试并确认失败**
+
+```powershell
+.\.conda\python.exe -m pytest tests/integration/persistence/test_postgres_repository.py -q
+```
+
+- [ ] **Step 3: 检查现有 PostgreSQL 16 容器并执行 migration**
+
+```powershell
+docker ps --filter "ancestor=postgres:16"
+.\.conda\python.exe -m alembic upgrade head
+```
+
+使用用户现有的 PostgreSQL 16 Docker 实例：`localhost:5432/mydb`。项目不创建或管理第二个 PostgreSQL 容器。
+
+- [ ] **Step 4: 实现领域 Repository Interface 与 PostgreSQL Adapter**
+
+使用 SQLAlchemy 2 async engine 和短生命周期 session。领域层只依赖 `ProductRepository` Protocol；集成测试通过环境变量指向测试数据库。
+
+- [ ] **Step 5: 运行 migration 与 Repository 验证**
+
+```powershell
+.\.conda\python.exe -m alembic downgrade base
+.\.conda\python.exe -m alembic upgrade head
+.\.conda\python.exe -m pytest tests/integration/persistence -q
+```
+
+Expected: migration 可从空库前进、可回退、可再次前进；Repository 行为测试通过。
+
+### Task 4：接入独立 LangGraph checkpoint
+
+**Files:**
+- Create: `backend/src/chapterflow/persistence/checkpoint.py`
+- Create: `backend/tests/integration/persistence/test_checkpoint.py`
+
+**Interfaces:**
+- `CheckpointProvider` 负责初始化并提供 `AsyncPostgresSaver`。
+- checkpoint 使用独立连接配置；可以与产品库同 URL，但不能复用 SQLAlchemy Session。
+- Graph 的 `thread_id` 固定使用 `task_id`；`run_id` 是一次执行标识，不能替代恢复键。
+- Checkpointer 自己管理其表；Alembic metadata 不包含 checkpoint 表。
+
+- [ ] **Step 1: 写 checkpoint 保存与恢复的失败测试**
+
+构造最小 LangGraph，在相同 `thread_id` 下写入状态后新建 Graph 实例，断言可以从 PostgreSQL 恢复。
+
+- [ ] **Step 2: 实现 CheckpointProvider**
+
+连接初始化、setup 和关闭都由 FastAPI lifespan 管理；测试使用独立 schema 或独立测试数据库，避免污染产品表断言。
+
+- [ ] **Step 3: 运行本段全部验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/unit tests/contract tests/integration/persistence -q
+.\.conda\python.exe -m ruff check src tests
+.\.conda\python.exe -m pyright src
+```
+
+Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复，且互不依赖。
+
+## Review Gate A：停止并确认基础层
+
+交付给用户：
+
+- 工程目录和依赖清单；
+- migration 前进/回退结果；
+- ProductRepository 与 checkpoint 恢复测试结果；
+- 需要用户确认的任何本地 PostgreSQL 配置差异。
+
+未经确认，不进入 Planning Subgraph。
+
+---
+
+## 第二段：Planning Subgraph
+
+### Task 5：实现确定性的输入归一化
+
+**Files:**
+- Create: `backend/src/chapterflow/learning_loop/state.py`
+- Create: `backend/src/chapterflow/learning_loop/planning/state.py`
+- Create: `backend/src/chapterflow/learning_loop/planning/nodes/normalize_input.py`
+- Create: `backend/tests/unit/learning_loop/planning/test_normalize_input.py`
+
+**Interfaces:**
+- `LearningLoopState` 与确认设计中的字段一致，只保留 ID、当前输入、待回答问题、规划结果和错误。
+- `PlanningState` 在子图内部额外保存归一化输入与诊断过程，但不得出现 Chapter Package 或 Writer Context。
+- `normalize_input(state, repository) -> dict` 是确定性异步节点，不调用模型。
+- 重复 `input_id` 返回 `is_duplicate=True`，不得再次形成证据。
+
+- [ ] **Step 1: 写失败测试**
+
+覆盖创建输入、诊断回答、未知输入类型、重复输入和基础字段清洗；断言节点没有模型依赖。
+
+- [ ] **Step 2: 实现最小归一化逻辑**
+
+本阶段只完整实现创建输入与诊断回答；其他已确认输入类型返回明确的未实现错误，留给完整循环计划。
+
+- [ ] **Step 3: 运行本任务验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/unit/learning_loop/planning/test_normalize_input.py -q
+```
+
+### Task 6：实现用户状态判断与 interrupt/resume
+
+**Files:**
+- Create: `backend/src/chapterflow/learning_loop/planning/model.py`
+- Create: `backend/src/chapterflow/learning_loop/planning/nodes/assess_learner.py`
+- Create: `backend/tests/fakes/planning_model.py`
+- Create: `backend/tests/unit/learning_loop/planning/test_assess_learner.py`
+
+**Interfaces:**
+- `PlanningModel` 分为两个明确方法：`assess_learner(...)` 与 `plan_roadmap(...)`，避免一个万能 `invoke(dict)`。
+- `AssessmentDecision` 只有两种结果：
+  - `needs_more_information` + 1–3 个诊断问题；
+  - `assessed` + 新的 `LearnerState` 和证据。
+- `assess_learner` 信息不足时调用 LangGraph `interrupt`；恢复后仍回到同一节点完成判断。
+- 节点只能调用 `append_learner_state`，类型和测试都不提供 Roadmap 写方法。
+
+- [ ] **Step 1: 写节点边界和中断恢复的失败测试**
+
+断言 Fake 第一次要求提问时 Graph 中断；传入 `Command(resume=...)` 后生成 LearnerState；测试 double 若尝试写 Roadmap 应直接失败。
+
+- [ ] **Step 2: 实现 PlanningModel Protocol、Fake 与节点**
+
+Fake 通过预置决策队列工作，不能在测试中调用真实网络。诊断问题必须有稳定 ID，便于恢复后匹配答案。
+
+- [ ] **Step 3: 运行本任务验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/unit/learning_loop/planning/test_assess_learner.py -q
+```
+
+### Task 7：实现 Roadmap 唯一写节点与 Planning Graph
+
+**Files:**
+- Create: `backend/src/chapterflow/learning_loop/planning/nodes/plan_roadmap.py`
+- Create: `backend/src/chapterflow/learning_loop/planning/graph.py`
+- Create: `backend/tests/unit/learning_loop/planning/test_plan_roadmap.py`
+- Create: `backend/tests/integration/learning_loop/test_planning_graph.py`
+
+**Interfaces:**
+- `plan_roadmap` 接收最新 LearnerState、旧 Roadmap（可空）和归一化证据。
+- 初始运行创建 Roadmap v1；后续运行只追加新版本，不原地覆盖。
+- `ready` 必须选择一个 Roadmap 节点并复制其明确 topic 到 `next_chapter_topic`。
+- `complete` 只能由该节点产生；`failed` 必须有结构化错误，但不能伪造 Roadmap。
+- `build_planning_graph(deps, checkpointer)` 返回已编译子图，不读取全局单例。
+
+- [ ] **Step 1: 写 Roadmap 单写入与结果不变量的失败测试**
+
+覆盖首次生成、基于已有 Roadmap 修订、课程完成、空 topic 拒绝、Repository 写入失败和相同输入幂等。
+
+- [ ] **Step 2: 实现 `plan_roadmap` 和子图连边**
+
+图只包含三个节点与一条诊断恢复路径。不要加入 ChapterWriter、搜索工具、额外审查 Agent 或隐藏 workflow。
+
+- [ ] **Step 3: 运行 PostgreSQL checkpoint 集成测试**
+
+测试真实流程：初次调用在诊断处 interrupt；销毁并重建 Graph；使用同一 `task_id/thread_id` 恢复；最终得到持久化 Roadmap v1 和非空 topic。
+
+- [ ] **Step 4: 运行本段全部验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/unit/learning_loop/planning tests/integration/learning_loop/test_planning_graph.py -q
+.\.conda\python.exe -m ruff check src tests
+.\.conda\python.exe -m pyright src
+```
+
+Expected: interrupt/resume、Roadmap 版本化和三种 PlanningResult 路径全部通过。
+
+## Review Gate B：停止并确认 Planning 行为
+
+交付给用户：
+
+- 三节点图和实际状态迁移示例；
+- 一次诊断 interrupt/resume 的测试输出；
+- LearnerState、Roadmap v1 与 `next_chapter_topic` 的样例；
+- 确认没有出现 `WriterInput` 或 ChapterWriter 实现。
+
+未经确认，不进入 API 纵切。
+
+---
+
+## 第三段：API 纵切与可观测状态
+
+### Task 8：装配 LearningLoop、结构化观察器与任务 API
+
+**Files:**
+- Create: `backend/src/chapterflow/learning_loop/module.py`
+- Create: `backend/src/chapterflow/observability/observer.py`
+- Create: `backend/src/chapterflow/observability/structured_log.py`
+- Create: `backend/src/chapterflow/api/dependencies.py`
+- Create: `backend/src/chapterflow/api/errors.py`
+- Create: `backend/src/chapterflow/api/routers/learning_tasks.py`
+- Modify: `backend/src/chapterflow/main.py`
+- Create: `backend/tests/integration/api/test_learning_tasks.py`
+
+**Interfaces:**
+- `LearningLoop.start_task(request) -> RunHandle`。
+- `LearningLoop.continue_task(task_id, user_input) -> RunHandle`。
+- `POST /v1/learning-tasks` 创建任务并启动 Planning。
+- `POST /v1/learning-tasks/{task_id}/input` 只接受统一 envelope；本阶段完成 `diagnostic_answer`。
+- `GET /v1/learning-tasks/{task_id}` 返回产品状态、待回答问题、Roadmap 摘要和下一章 topic，不读取 checkpoint 作为产品数据。
+- `RunObserver.record(event)` 只记录 ID、阶段、耗时、结果和错误类型，不记录完整用户回答或模型私有推理。
+
+- [ ] **Step 1: 写 API 失败测试**
+
+覆盖创建任务、返回诊断问题、提交答案、查询 ready 状态、重复 input、任务不存在和并发运行冲突。
+
+- [ ] **Step 2: 实现进程内受管理运行**
+
+API 只调用 `LearningLoop`。`LearningLoop` 通过 Repository 短事务认领运行权，在模型/Graph 执行期间不持有数据库事务，并在结束时更新状态。
+
+- [ ] **Step 3: 实现错误映射和结构化观察器**
+
+领域错误统一映射为稳定错误码；日志只包含设计允许的字段。不得引入 Langfuse SDK。
+
+- [ ] **Step 4: 运行本任务验证**
+
+```powershell
+.\.conda\python.exe -m pytest tests/integration/api/test_learning_tasks.py -q
+```
+
+### Task 9：完成第一段端到端验收
+
+**Files:**
+- Create: `backend/tests/integration/test_planning_vertical_slice.py`
+- Modify: `backend/README.md`
+
+**Acceptance Flow:**
+
+```text
+创建任务
+→ 返回 run handle
+→ 后台运行到 diagnostic interrupt
+→ 查询任务可看到 diagnostic_required 和 pending questions
+→ 提交 diagnostic_answer
+→ Planning Graph 从 checkpoint 恢复
+→ 持久化 LearnerState v1
+→ 持久化 Roadmap v1
+→ 任务状态变为 planning_ready
+→ 查询结果包含非空 next_chapter_topic
+→ 重复提交同一 input_id 不新增版本
+```
+
+- [ ] **Step 1: 写完整纵切测试并先确认失败**
+
+纵切使用真实 FastAPI、真实 PostgreSQL、真实 checkpoint、Fake Planning Model；不访问真实模型或外部搜索。
+
+- [ ] **Step 2: 只修复装配问题直到纵切通过**
+
+不得借机实现 ChapterWriter、SSE 或其他输入类型。发现协议缺口时先记录到下一阶段清单，不扩大当前边界。
+
+- [ ] **Step 3: 运行最终验证**
+
+```powershell
+.\.conda\python.exe -m pytest -q
+.\.conda\python.exe -m ruff check src tests
+.\.conda\python.exe -m pyright src
+.\.conda\python.exe -m alembic current
+```
+
+Expected:
+
+- 默认测试全部通过；
+- `alembic current` 显示 head；
+- 从 API 创建到 `next_chapter_topic` 的纵切稳定通过；
+- 无 ChapterWriter、Tavily、Pexels、Langfuse 或沙箱代码。
+
+## Review Gate C：第一部分交付
+
+第一部分完成后只汇报：
+
+- 可运行的后端入口与启动方式；
+- 数据库 migration 状态；
+- Planning Graph 三条结果路径和诊断恢复证据；
+- API 纵切测试结果；
+- 下一部分必须先讨论的 `WriterInput` Spec 清单。
+
+然后停止。下一部分建议单独建立：
+
+1. ChapterWriter 输入协议 Spec；
+2. ReAct Agent 与工具实现计划；
+3. Chapter Package 生命周期和完整循环计划。
+
+这三项不能在本计划执行过程中顺手实现。
