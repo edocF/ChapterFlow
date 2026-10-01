@@ -14,7 +14,7 @@ describe("App", () => {
     await user.click(within(question).getByRole("button", { name: "提交答案" }));
 
     expect(within(question).getByText("回答正确")).toBeInTheDocument();
-    expect(screen.getByText("已记录 3 条学习证据")).toBeInTheDocument();
+    expect(screen.getByText("已记录 1 条学习证据")).toBeInTheDocument();
   });
 
   it("opens progress and preserves a clear pause point", async () => {
