@@ -223,9 +223,12 @@ MVP 直接使用一个 PostgreSQL 数据库，但区分产品数据与 Graph che
 ### 产品数据表
 
 - `learning_tasks`：topic、目标、状态和当前恢复位置；
+- `task_intakes`：创建任务时的原始输入，供证据回溯和创建幂等使用；
+- `user_messages`：用户发送给 Agent 的原始对话消息；
 - `learner_states`：当前学习状态快照与版本；
 - `roadmap_versions`：每次生成或修订后的 Roadmap；
 - `chapters`：正式 Chapter Package、摘要和版本；
+- `learning_event_batches`：一次事件上传请求，用 `input_id` 保证批次幂等；
 - `learning_events`：前端互动事实，按 `event_id` 幂等写入；
 - `evidence_batches`：一次章节反馈经过分析后的学习证据。
 

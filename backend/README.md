@@ -14,6 +14,18 @@ Copy-Item .env.example .env
 
 默认开发配置连接用户现有的本地 PostgreSQL 16：`localhost:5432/mydb`。项目不会自行创建或删除该容器。
 
+## 产品数据库迁移
+
+迁移只管理 `chapterflow` Schema，LangGraph checkpoint 表不包含在这里：
+
+```powershell
+$env:DATABASE_URL="postgresql+psycopg://postgres:123456@localhost:5432/mydb"
+.\.conda\python.exe -m alembic upgrade head
+.\.conda\python.exe -m alembic current
+```
+
+集成测试默认连接上述本地数据库，也可以通过 `CHAPTERFLOW_TEST_DATABASE_URL` 指向独立测试库。测试只执行向前迁移，不会自动回退或删除现有 Schema。
+
 ## 启动
 
 ```powershell

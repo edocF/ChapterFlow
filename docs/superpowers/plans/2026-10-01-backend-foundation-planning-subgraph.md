@@ -231,50 +231,50 @@ Expected: 前端现有事件样例通过，领域不变量由构造时校验保�
 
 **Interfaces:**
 - `ProductRepository` 暴露领域操作，不暴露 Session：
-  - `create_task(...)`
+  - `create_task(...)`，同时保存可追溯的 task intake；
   - `get_task_context(task_id)`
+  - `append_user_message(task_id, message)`
+  - `append_learning_events(task_id, batch)`
   - `append_learner_state(...)`
   - `append_roadmap_version(...)`
-  - `store_input_once(task_id, input_id, payload)`
   - `claim_run(task_id, run_id, expected_version)`
   - `finish_run(task_id, run_id, status)`
-- 首次 migration 创建 `learning_tasks`、`learner_states`、`roadmap_versions`、`learning_events`、`evidence_batches`。
+- 首次 migration 创建 `learning_tasks`、`task_intakes`、`user_messages`、`learner_states`、`roadmap_versions`、`learning_event_batches`、`learning_events`、`evidence_batches`。
 - `chapters` 表留到 Chapter Package 协议计划，避免现在冻结错误字段。
 - `input_id`、`event_id` 建唯一约束；Roadmap 和 LearnerState 使用递增版本。
 - 行锁只存在于 `claim_run` 等短事务；Repository 返回后不能留下开启的事务。
 
-- [ ] **Step 1: 写 Fake Repository 契约测试和 PostgreSQL 集成测试**
+- [x] **Step 1: 写 Fake Repository 契约测试和 PostgreSQL 集成测试**
 
 用同一组行为断言验证 Fake 与 PostgreSQL Adapter：重复 `input_id` 只保存一次；版本冲突返回领域错误；Roadmap 新版本不会覆盖旧版本。
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 ```powershell
 .\.conda\python.exe -m pytest tests/integration/persistence/test_postgres_repository.py -q
 ```
 
-- [ ] **Step 3: 检查现有 PostgreSQL 16 容器并执行 migration**
+- [x] **Step 3: 检查现有 PostgreSQL 16 容器并执行 migration**
 
 ```powershell
 docker ps --filter "ancestor=postgres:16"
 .\.conda\python.exe -m alembic upgrade head
 ```
 
-使用用户现有的 PostgreSQL 16 Docker 实例：`localhost:5432/mydb`。项目不创建或管理第二个 PostgreSQL 容器。
+使用用户现有的 PostgreSQL 16 Docker 实例：`localhost:5432/mydb`。项目不创建或管理第二个 PostgreSQL 容器；共享开发库的测试只执行向前迁移，不自动删除 Schema。
 
-- [ ] **Step 4: 实现领域 Repository Interface 与 PostgreSQL Adapter**
+- [x] **Step 4: 实现领域 Repository Interface 与 PostgreSQL Adapter**
 
 使用 SQLAlchemy 2 async engine 和短生命周期 session。领域层只依赖 `ProductRepository` Protocol；集成测试通过环境变量指向测试数据库。
 
-- [ ] **Step 5: 运行 migration 与 Repository 验证**
+- [x] **Step 5: 运行 migration 与 Repository 验证**
 
 ```powershell
-.\.conda\python.exe -m alembic downgrade base
 .\.conda\python.exe -m alembic upgrade head
 .\.conda\python.exe -m pytest tests/integration/persistence -q
 ```
 
-Expected: migration 可从空库前进、可回退、可再次前进；Repository 行为测试通过。
+Expected: migration 可安全前进到 head；Repository 行为测试通过。回退只在独立测试库人工验证，不在共享开发库自动执行。
 
 ### Task 4：接入独立 LangGraph checkpoint
 
