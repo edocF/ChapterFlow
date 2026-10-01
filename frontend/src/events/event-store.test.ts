@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLearningEvent } from "./learning-events";
+import { createLearningEvent, isLearningEventType } from "./learning-events";
 import { createDraftStore, createEventStore } from "./event-store";
 
 class MemoryStorage implements Storage {
@@ -16,7 +16,6 @@ describe("learning event storage", () => {
   it("creates complete, unique evidence events", () => {
     const input = {
       type: "answer_submitted" as const,
-      learningTaskId: "task-01",
       chapterId: "chapter-01",
       chapterVersion: 3,
       interactionId: "question-01",
@@ -31,7 +30,6 @@ describe("learning event storage", () => {
     expect(Number.isNaN(Date.parse(first.occurred_at))).toBe(false);
     expect(first).toMatchObject({
       type: "answer_submitted",
-      learning_task_id: "task-01",
       chapter_id: "chapter-01",
       chapter_version: 3,
       interaction_id: "question-01",
@@ -45,7 +43,6 @@ describe("learning event storage", () => {
     const store = createEventStore(storage);
     const first = createLearningEvent({
       type: "hint_opened",
-      learningTaskId: "task",
       chapterId: "chapter",
       chapterVersion: 1,
       interactionId: "hint",
@@ -61,6 +58,24 @@ describe("learning event storage", () => {
     storage.setItem("chapterflow.learning-events", "{not-json");
     expect(store.list()).toEqual([]);
     expect(storage.getItem("chapterflow.learning-events")).toBeNull();
+  });
+
+  it("keeps chapter events free of interaction-only fields", () => {
+    const event = createLearningEvent({
+      type: "chapter_completed",
+      chapterId: "chapter-01",
+      chapterVersion: 1,
+      payload: {},
+    });
+
+    expect(event).not.toHaveProperty("interaction_id");
+    expect(event).not.toHaveProperty("attempt");
+  });
+
+  it("does not expose local evaluation events as shared learning events", () => {
+    expect(isLearningEventType("answer_submitted")).toBe(true);
+    expect(isLearningEventType("answer_evaluated")).toBe(false);
+    expect(isLearningEventType("answer_changed")).toBe(false);
   });
 
   it("restores drafts and drops only the corrupt draft", () => {

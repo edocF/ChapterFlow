@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chapterflow.local/contracts/start-learning-task.schema.json",
+  "title": "StartLearningTaskRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["input_id", "topic", "learning_goal"],
+  "properties": {
+    "input_id": { "type": "string", "format": "uuid" },
+    "topic": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "learning_goal": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "learner_message": { "type": "string", "minLength": 1, "maxLength": 4000 }
+  }
+}

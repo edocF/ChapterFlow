@@ -3,7 +3,11 @@ import { useCallback, useState, type FormEvent } from "react";
 import type { LearningEventDraft } from "../chapter/LearningRuntime";
 import { ResumeBanner } from "../components/system/ResumeBanner";
 import { SaveState } from "../components/system/SaveState";
-import { createLearningEvent } from "../events/learning-events";
+import {
+  createLearningEvent,
+  isChapterLearningEventType,
+  isInteractionLearningEventType,
+} from "../events/learning-events";
 import { eventStore } from "../events/event-store";
 import { ChapterPage } from "../pages/ChapterPage";
 import { CreateTaskPage } from "../pages/CreateTaskPage";
@@ -19,15 +23,25 @@ export function App() {
   const [messageNote, setMessageNote] = useState("");
 
   const recordEvent = useCallback((draft: LearningEventDraft) => {
-    eventStore.append(createLearningEvent({
-      type: draft.type,
-      learningTaskId: "demo-market-task",
-      chapterId: draft.chapter_id,
-      chapterVersion: draft.chapter_version,
-      interactionId: draft.interaction_id,
-      attempt: draft.attempt,
-      payload: draft.payload,
-    }));
+    if (isInteractionLearningEventType(draft.type)) {
+      eventStore.append(createLearningEvent({
+        type: draft.type,
+        chapterId: draft.chapter_id,
+        chapterVersion: draft.chapter_version,
+        interactionId: draft.interaction_id,
+        attempt: draft.attempt,
+        payload: draft.payload,
+      }));
+    } else if (isChapterLearningEventType(draft.type)) {
+      eventStore.append(createLearningEvent({
+        type: draft.type,
+        chapterId: draft.chapter_id,
+        chapterVersion: draft.chapter_version,
+        payload: draft.payload,
+      }));
+    } else {
+      return;
+    }
     setEvidenceCount((count) => count + 1);
   }, []);
 

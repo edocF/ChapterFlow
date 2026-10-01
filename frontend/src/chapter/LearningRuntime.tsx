@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { draftStore } from "../events/event-store";
-import type { LearningEventType } from "../events/learning-events";
+import type { LearningRuntimeEventType } from "../events/learning-events";
 
 export type ChoiceAssessment = {
   kind: "choice";
@@ -27,7 +27,7 @@ export type AssessmentEntry = ChoiceAssessment | OrderingAssessment | MatchingAs
 export type AssessmentMap = Record<string, AssessmentEntry>;
 
 export type LearningEventDraft = {
-  type: LearningEventType;
+  type: LearningRuntimeEventType;
   chapter_id: string;
   chapter_version: number;
   interaction_id: string;
@@ -37,7 +37,7 @@ export type LearningEventDraft = {
 
 type LearningRuntimeValue = {
   assessment: AssessmentMap;
-  emit: (type: LearningEventType, interactionId: string, attempt: number, payload?: Record<string, unknown>) => void;
+  emit: (type: LearningRuntimeEventType, interactionId: string, attempt: number, payload?: Record<string, unknown>) => void;
   markHintUsed: (interactionId: string) => void;
   wasHintUsed: (interactionId: string) => boolean;
   loadDraft: <T,>(interactionId: string) => T | null;
