@@ -239,28 +239,24 @@ MVP 直接使用一个 PostgreSQL 数据库，但区分产品数据与 Graph che
 
 ## 7. FastAPI Interface
 
-MVP 只提供五组接口：
+MVP 的输入按语义分开，不使用统一的 `type` envelope：
 
 ```text
 POST /v1/learning-tasks
-POST /v1/learning-tasks/{task_id}/input
+POST /v1/learning-tasks/{task_id}/messages
+POST /v1/learning-tasks/{task_id}/events
 GET  /v1/learning-tasks/{task_id}
 GET  /v1/learning-tasks/{task_id}/chapters/{chapter_id}
 GET  /v1/runs/{run_id}/stream
 ```
 
-`POST /input` 是学习 Loop 的统一入口，通过 `type` 区分：
+初始状态判断通过 `/messages` 接收自然语言对话，不要求用户提交 `diagnostic_answer` 表单。`/events` 只接收章节内已经发生的学习事实；请求体不重复携带路径中的 `task_id`。
 
-- `diagnostic_answer`；
-- `learning_events`；
-- `chapter_feedback`；
-- `pause`；
-- `resume`。
-
-这样可以避免为每一种互动创建相似接口。FastAPI 校验身份、任务归属和输入格式后，只调用 LearningLoop 的一个 Interface：
+暂停和恢复后续使用各自的命令接口，不伪装成学习事件。FastAPI 校验身份、任务归属和输入格式后，调用对应的 LearningLoop Interface：
 
 ```python
-await learning_loop.continue_task(task_id, user_input)
+await learning_loop.send_message(task_id, message)
+await learning_loop.record_events(task_id, event_batch)
 ```
 
 SSE 只向前端发送产品状态：
@@ -417,11 +413,12 @@ backend/        Python 后端
 
 ```python
 class LearningLoop:
-    async def start_task(self, request: StartTask) -> RunHandle: ...
-    async def continue_task(self, task_id: str, user_input: UserInput) -> RunHandle: ...
+    async def start_task(self, request: StartLearningTaskRequest) -> RunHandle: ...
+    async def send_message(self, task_id: str, message: UserMessageInput) -> RunHandle: ...
+    async def record_events(self, task_id: str, events: LearningEventBatchInput) -> RunHandle: ...
 
 class PlanningModule:
-    async def run(self, task_id: str, new_input: UserInput) -> PlanningResult: ...
+    async def run(self, task_id: str, new_input: PlanningInput) -> PlanningResult: ...
 
 class ChapterWriter:
     async def write(self, writer_input: WriterInput) -> ChapterWritingResult: ...

@@ -174,38 +174,40 @@ Expected: 测试、Lint 和类型检查全部通过。
 ### Task 2：冻结第一批共享协议与领域类型
 
 **Files:**
+- Create: `contracts/start-learning-task.schema.json`
+- Create: `contracts/user-message.schema.json`
 - Create: `contracts/learning-event.schema.json`
 - Create: `backend/src/chapterflow/contracts/learning_event.py`
 - Create: `backend/src/chapterflow/contracts/transport.py`
 - Create: `backend/src/chapterflow/learning_model/models.py`
 - Create: `backend/src/chapterflow/learning_model/planning.py`
-- Create: `backend/tests/contract/test_learning_event_schema.py`
+- Create: `backend/tests/contract/test_shared_input_contracts.py`
 - Create: `backend/tests/unit/learning_model/test_models.py`
 
 **Interfaces:**
-- `LearningEvent` 与现有前端 `frontend/src/events/learning-events.ts` 字段一致。
-- `StartTask(topic, learning_goal, learner_message?, input_id)`。
-- `DiagnosticAnswerInput(type="diagnostic_answer", input_id, answers)`。
-- 本阶段只接收 `diagnostic_answer`；其他 `UserInput` 分支保留为明确的 `501/not implemented`，不能静默吞掉。
+- `StartLearningTaskRequest(topic, learning_goal, learner_message?, input_id)` 创建学习任务。
+- `UserMessageInput(message_id, reply_to_message_id?, content)` 承载 Agent 对话，不使用 `diagnostic_answer` 表单。
+- `LearningEventBatchInput(input_id, events)` 承载章节内已发生的学习事实；`learning_task_id` 只来自 URL 路径。
+- `answer_changed` 和 `answer_evaluated` 只属于前端页面状态，不进入共享 `LearningEvent`。
 - `LearnerState` 支持 Markdown 总结和结构化能力项。
 - `Roadmap`、`RoadmapNode`、`Evidence`、`PlanningResult` 均为纯领域类型，不导入 FastAPI、SQLAlchemy 或 LangGraph。
 - `PlanningResult.status` 只能是 `ready | complete | failed`；`ready` 必须校验非空 `next_chapter_topic`。
 
-- [ ] **Step 1: 写协议一致性和领域不变量的失败测试**
+- [x] **Step 1: 写协议一致性和领域不变量的失败测试**
 
 覆盖前端样例事件可被 Python 模型解析、未知事件类型失败、重复或空 Roadmap topic 失败、`ready` 缺少 topic 失败。
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/contract/test_learning_event_schema.py tests/unit/learning_model/test_models.py -q
+.\.conda\python.exe -m pytest tests/contract/test_shared_input_contracts.py tests/unit/learning_model/test_models.py -q
 ```
 
-- [ ] **Step 3: 编写 JSON Schema 与 Pydantic/领域模型**
+- [x] **Step 3: 编写 JSON Schema 与 Pydantic/领域模型**
 
 JSON Schema 是 `LearningEvent` 的语言无关事实来源；Python 模型验证同一字段集合。不要在本任务迁移 Chapter Package Schema，也不要定义 `WriterInput`。
 
-- [ ] **Step 4: 运行本任务验证**
+- [x] **Step 4: 运行本任务验证**
 
 ```powershell
 .\.conda\python.exe -m pytest tests/contract tests/unit/learning_model -q
@@ -335,11 +337,11 @@ Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复�
 
 - [ ] **Step 1: 写失败测试**
 
-覆盖创建输入、诊断回答、未知输入类型、重复输入和基础字段清洗；断言节点没有模型依赖。
+覆盖创建输入、Agent 对话消息、学习事件批次、重复输入和基础字段清洗；断言节点没有模型依赖。
 
 - [ ] **Step 2: 实现最小归一化逻辑**
 
-本阶段只完整实现创建输入与诊断回答；其他已确认输入类型返回明确的未实现错误，留给完整循环计划。
+本阶段完整实现创建输入和 Agent 对话消息的归一化；学习事件批次先形成证据输入，不在此节点修改 Roadmap。
 
 - [ ] **Step 3: 运行本任务验证**
 
@@ -443,15 +445,17 @@ Expected: interrupt/resume、Roadmap 版本化和三种 PlanningResult 路径全
 
 **Interfaces:**
 - `LearningLoop.start_task(request) -> RunHandle`。
-- `LearningLoop.continue_task(task_id, user_input) -> RunHandle`。
+- `LearningLoop.send_message(task_id, message) -> RunHandle`。
+- `LearningLoop.record_events(task_id, event_batch) -> RunHandle`。
 - `POST /v1/learning-tasks` 创建任务并启动 Planning。
-- `POST /v1/learning-tasks/{task_id}/input` 只接受统一 envelope；本阶段完成 `diagnostic_answer`。
+- `POST /v1/learning-tasks/{task_id}/messages` 接收 Agent 对话消息。
+- `POST /v1/learning-tasks/{task_id}/events` 接收章节学习事件批次。
 - `GET /v1/learning-tasks/{task_id}` 返回产品状态、待回答问题、Roadmap 摘要和下一章 topic，不读取 checkpoint 作为产品数据。
 - `RunObserver.record(event)` 只记录 ID、阶段、耗时、结果和错误类型，不记录完整用户回答或模型私有推理。
 
 - [ ] **Step 1: 写 API 失败测试**
 
-覆盖创建任务、返回诊断问题、提交答案、查询 ready 状态、重复 input、任务不存在和并发运行冲突。
+覆盖创建任务、返回判断问题、发送回答消息、查询 ready 状态、重复 input、任务不存在和并发运行冲突。
 
 - [ ] **Step 2: 实现进程内受管理运行**
 
@@ -480,7 +484,7 @@ API 只调用 `LearningLoop`。`LearningLoop` 通过 Repository 短事务认领�
 → 返回 run handle
 → 后台运行到 diagnostic interrupt
 → 查询任务可看到 diagnostic_required 和 pending questions
-→ 提交 diagnostic_answer
+→ 用户通过 Agent 对话回答判断问题
 → Planning Graph 从 checkpoint 恢复
 → 持久化 LearnerState v1
 → 持久化 Roadmap v1
