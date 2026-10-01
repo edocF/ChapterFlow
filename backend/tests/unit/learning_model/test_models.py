@@ -6,6 +6,8 @@ from chapterflow.learning_model.models import (
     ContentStatus,
     Evidence,
     EvidenceKind,
+    EvidenceSource,
+    EvidenceSourceKind,
     LearnerState,
     MasteryStatus,
     Roadmap,
@@ -43,8 +45,58 @@ def test_confidence_must_stay_between_zero_and_one() -> None:
             evidence_id="evidence-01",
             kind=EvidenceKind.CONVERSATION_RESPONSE,
             summary="用户描述了自己的异步编程经验。",
-            source_ids=("msg-01",),
+            sources=(
+                EvidenceSource(
+                    kind=EvidenceSourceKind.USER_MESSAGE,
+                    source_id="msg-01",
+                ),
+            ),
             confidence=1.1,
+        )
+
+
+def test_evidence_sources_identify_the_original_input_kind() -> None:
+    evidence = Evidence(
+        evidence_id="evidence-01",
+        kind=EvidenceKind.CHAPTER_INTERACTION,
+        summary="用户正确解释了事件循环的调度顺序。",
+        sources=(
+            EvidenceSource(
+                kind=EvidenceSourceKind.USER_MESSAGE,
+                source_id="msg-user-01",
+            ),
+            EvidenceSource(
+                kind=EvidenceSourceKind.LEARNING_EVENT,
+                source_id="event-01",
+            ),
+        ),
+        confidence=0.8,
+    )
+
+    assert [(source.kind, source.source_id) for source in evidence.sources] == [
+        (EvidenceSourceKind.USER_MESSAGE, "msg-user-01"),
+        (EvidenceSourceKind.LEARNING_EVENT, "event-01"),
+    ]
+
+
+def test_roadmap_node_targets_competencies_without_copying_learner_state() -> None:
+    node = roadmap_node(
+        "node-01",
+        "事件循环如何调度协程",
+        target_competency_ids=("event-loop", "coroutine-scheduling"),
+    )
+
+    assert node.target_competency_ids == ("event-loop", "coroutine-scheduling")
+    assert "mastery_status" not in type(node).model_fields
+    assert "evidence_ids" not in type(node).model_fields
+
+    with pytest.raises(ValidationError):
+        RoadmapNode(
+            node_id="node-02",
+            topic="错误的重复状态",
+            expected_capability="能够解释为什么路线图不保存掌握状态",
+            target_competency_ids=("event-loop",),
+            mastery_status=MasteryStatus.DEVELOPING,
         )
 
 
@@ -146,12 +198,13 @@ def roadmap_node(
     topic: str,
     *,
     prerequisite_node_ids: tuple[str, ...] = (),
+    target_competency_ids: tuple[str, ...] = ("event-loop",),
 ) -> RoadmapNode:
     return RoadmapNode(
         node_id=node_id,
         topic=topic,
         expected_capability=f"能够{topic}",
+        target_competency_ids=target_competency_ids,
         prerequisite_node_ids=prerequisite_node_ids,
         content_status=ContentStatus.PENDING,
-        mastery_status=MasteryStatus.UNKNOWN,
     )

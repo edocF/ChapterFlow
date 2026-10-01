@@ -21,15 +21,26 @@ class EvidenceKind(StrEnum):
     CHAPTER_FEEDBACK = "chapter_feedback"
 
 
+class EvidenceSourceKind(StrEnum):
+    TASK_INTAKE = "task_intake"
+    USER_MESSAGE = "user_message"
+    LEARNING_EVENT = "learning_event"
+
+
 class DomainModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+
+class EvidenceSource(DomainModel):
+    kind: EvidenceSourceKind
+    source_id: str = Field(min_length=1, max_length=128)
 
 
 class Evidence(DomainModel):
     evidence_id: str = Field(min_length=1, max_length=128)
     kind: EvidenceKind
     summary: str = Field(min_length=1, max_length=2000)
-    source_ids: tuple[str, ...] = Field(min_length=1)
+    sources: tuple[EvidenceSource, ...] = Field(min_length=1)
     confidence: float = Field(ge=0, le=1)
     needs_review: bool = False
 
@@ -59,10 +70,15 @@ class RoadmapNode(DomainModel):
     node_id: str = Field(min_length=1, max_length=128)
     topic: str = Field(min_length=1, max_length=300)
     expected_capability: str = Field(min_length=1, max_length=1000)
+    target_competency_ids: tuple[str, ...] = Field(min_length=1)
     prerequisite_node_ids: tuple[str, ...] = ()
     content_status: ContentStatus = ContentStatus.PENDING
-    mastery_status: MasteryStatus = MasteryStatus.UNKNOWN
-    evidence_ids: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def require_unique_target_competencies(self) -> "RoadmapNode":
+        if len(self.target_competency_ids) != len(set(self.target_competency_ids)):
+            raise ValueError("target_competency_ids must be unique within a roadmap node")
+        return self
 
 
 class Roadmap(DomainModel):

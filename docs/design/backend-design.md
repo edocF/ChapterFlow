@@ -136,7 +136,7 @@ assess_learner
 - 未完成时选择下一个 Roadmap 节点，并给出明确的本章 topic；
 - 保存新的 Roadmap 版本和选择理由。
 
-Roadmap 的最小结构包含：版本、全局学习目标和按顺序排列的能力节点。每个节点至少有 topic、预期能力、前置节点、内容状态、掌握状态和证据引用。
+Roadmap 的最小结构包含：版本、全局学习目标和按顺序排列的教学节点。每个节点至少有 topic、目标能力项、预期表现、前置节点和内容状态。掌握状态与证据归 LearnerState 所有，Roadmap 只通过能力项 ID 引用，避免产生两份相互矛盾的学习判断。
 
 Planning Subgraph 到 ChapterWriter 的完整输入协议本轮不定义。当前只确认两个不变量：进入 ChapterWriter 前必须已有清晰的本章 topic；ChapterWriter 不得自行更换 topic。字段、Context 裁剪和连续性组织方式留给后续独立 Spec 与 Ticket。
 
