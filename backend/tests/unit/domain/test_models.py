@@ -1,23 +1,20 @@
 import pytest
 from pydantic import ValidationError
 
-from chapterflow.learning_model.models import (
-    CompetencyState,
-    ContentStatus,
+from chapterflow.domain.enums import ContentStatus, MasteryStatus
+from chapterflow.domain.evidence import (
     Evidence,
     EvidenceKind,
     EvidenceSource,
     EvidenceSourceKind,
-    LearnerState,
-    MasteryStatus,
-    Roadmap,
-    RoadmapNode,
 )
-from chapterflow.learning_model.planning import (
+from chapterflow.domain.learner_states import CompetencyState, LearnerState
+from chapterflow.domain.planning import (
     PlanningError,
     PlanningResult,
     PlanningStatus,
 )
+from chapterflow.domain.roadmaps import Roadmap, RoadmapNode
 
 
 def test_learner_state_keeps_readable_summary_and_structured_competencies() -> None:

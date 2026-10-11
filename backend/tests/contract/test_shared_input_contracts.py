@@ -1,7 +1,9 @@
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
@@ -9,8 +11,13 @@ from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
-from chapterflow.contracts.learning_event import LearningEventBatchInput
-from chapterflow.contracts.transport import StartLearningTaskRequest, UserMessageInput
+from chapterflow.api.schemas.learning_events import LearningEventBatchRequest
+from chapterflow.api.schemas.learning_tasks import (
+    LearningTaskResponse,
+    StartLearningTaskRequest,
+)
+from chapterflow.api.schemas.messages import UserMessageRequest
+from chapterflow.domain.enums import TaskStatus
 
 CONTRACTS_DIR = Path(__file__).parents[3] / "contracts"
 
@@ -68,9 +75,9 @@ def load_validator(filename: str) -> Draft202012Validator:
     ("schema_file", "model", "payload"),
     [
         ("start-learning-task.schema.json", StartLearningTaskRequest, START_TASK),
-        ("user-message.schema.json", UserMessageInput, USER_MESSAGE),
-        ("learning-event.schema.json", LearningEventBatchInput, INTERACTION_EVENT_BATCH),
-        ("learning-event.schema.json", LearningEventBatchInput, CHAPTER_EVENT_BATCH),
+        ("user-message.schema.json", UserMessageRequest, USER_MESSAGE),
+        ("learning-event.schema.json", LearningEventBatchRequest, INTERACTION_EVENT_BATCH),
+        ("learning-event.schema.json", LearningEventBatchRequest, CHAPTER_EVENT_BATCH),
     ],
 )
 def test_json_schema_and_python_model_accept_the_same_valid_payload(
@@ -91,17 +98,17 @@ def test_json_schema_and_python_model_accept_the_same_valid_payload(
             lambda payload: payload["events"][0].update(
                 {"learning_task_id": "must-come-from-url"}
             ),
-            LearningEventBatchInput,
+            LearningEventBatchRequest,
         ),
         (
             lambda payload: payload["events"][0].update({"type": "answer_evaluated"}),
-            LearningEventBatchInput,
+            LearningEventBatchRequest,
         ),
         (
             lambda payload: payload["events"][0].update(
                 {"interaction_id": "not-allowed", "attempt": 1}
             ),
-            LearningEventBatchInput,
+            LearningEventBatchRequest,
         ),
     ],
 )
@@ -124,4 +131,23 @@ def test_user_message_rejects_the_removed_diagnostic_answer_envelope() -> None:
     with pytest.raises(JsonSchemaValidationError):
         load_validator("user-message.schema.json").validate(payload)
     with pytest.raises(PydanticValidationError):
-        UserMessageInput.model_validate(payload)
+        UserMessageRequest.model_validate(payload)
+
+
+def test_learning_task_response_reads_orm_attributes_without_persistence_fields() -> None:
+    task = SimpleNamespace(
+        task_id=UUID("90866c6b-bbf5-47c7-9f69-4fb737f394ef"),
+        topic="Python 异步编程",
+        learning_goal="能够理解事件循环，并独立编写一个异步爬虫",
+        status=TaskStatus.CREATED,
+        version=3,
+        active_run_id=UUID("50f0814c-ddd7-47c8-884a-871ce1b04ed5"),
+        created_at="2026-10-01T14:30:00Z",
+        updated_at="2026-10-01T14:50:00Z",
+    )
+
+    response = LearningTaskResponse.model_validate(task)
+
+    assert response.task_id == task.task_id
+    assert response.status is TaskStatus.CREATED
+    assert "active_run_id" not in response.model_dump()
