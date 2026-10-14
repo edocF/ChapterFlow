@@ -6,7 +6,6 @@ from chapterflow.db.models.learning_events import LearningEvent, LearningEventBa
 from chapterflow.db.models.learning_tasks import LearningTask, TaskIntake
 from chapterflow.db.models.messages import UserMessage
 from chapterflow.db.models.roadmaps import RoadmapVersion
-from chapterflow.persistence import models as legacy_models
 
 
 def test_database_models_register_the_existing_tables_on_one_metadata() -> None:
@@ -48,15 +47,3 @@ def test_database_model_names_express_entities_instead_of_storage_rows() -> None
         "evidence_batches",
         "roadmap_versions",
     ]
-
-
-def test_legacy_repository_uses_the_same_mappings_during_migration() -> None:
-    assert legacy_models.Base is Base
-    assert legacy_models.LearningTaskRow is LearningTask
-    assert legacy_models.TaskIntakeRow is TaskIntake
-    assert legacy_models.UserMessageRow is UserMessage
-    assert legacy_models.LearningEventBatchRow is LearningEventBatch
-    assert legacy_models.LearningEventRow is LearningEvent
-    assert legacy_models.LearnerStateRow is LearnerStateSnapshot
-    assert legacy_models.EvidenceBatchRow is EvidenceBatch
-    assert legacy_models.RoadmapVersionRow is RoadmapVersion

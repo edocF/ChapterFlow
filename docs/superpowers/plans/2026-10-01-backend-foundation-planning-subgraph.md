@@ -10,6 +10,8 @@
 
 **Spec:** `docs/design/backend-design.md`
 
+> 目录与 Repository 接口已于 2026-10-14 按后端包重构同步。原 Task 1–3 的能力保留，后续任务使用本文件的新路径；当前尚未实现 checkpoint、Graph 和学习任务 API。
+
 ## Global Constraints
 
 - 本计划只完成后端基础、PostgreSQL、Planning Subgraph 和对应 API 纵切。
@@ -20,7 +22,7 @@
 - 产品表与 LangGraph checkpoint 共用 PostgreSQL 实例，但连接装配、表所有权和迁移职责分开。
 - 默认测试不访问真实模型；所有模型结果使用可注入 Fake，真实模型 Adapter 留到后续计划。
 - 本阶段不冻结 ChapterWriter 输入字段；任何 `WriterInput`、Context 裁剪或上一章连续性结构都不得顺手加入。
-- 当前目录不是 Git 仓库，因此不执行提交步骤；每个任务以测试、类型检查和迁移检查作为完成证据。
+- 仓库已初始化，已完成阶段通过 Git 提交保存；每个任务以测试、类型检查和迁移检查作为完成证据。
 - 实施分三段，每到 Review Gate 必须停止并让用户确认，不连续实现后续段落。
 
 ## Review Focus
@@ -65,56 +67,77 @@ Planning Subgraph
 backend/
 ├── pyproject.toml
 ├── alembic.ini
-├── .env.example
 ├── README.md
-├── migrations/
-│   ├── env.py
-│   └── versions/
-│       └── 0001_create_planning_tables.py
+├── .env.example
+├── migrations/                       # 只管理产品表
 ├── src/chapterflow/
-│   ├── __init__.py
-│   ├── main.py
+│   ├── main.py                       # FastAPI 装配入口
 │   ├── config.py
 │   ├── api/
-│   │   ├── dependencies.py
-│   │   ├── errors.py
-│   │   └── routers/
-│   │       └── learning_tasks.py
-│   ├── contracts/
-│   │   ├── learning_event.py
-│   │   └── transport.py
-│   ├── learning_model/
-│   │   ├── models.py
-│   │   ├── planning.py
-│   │   └── repositories.py
-│   ├── learning_loop/
-│   │   ├── module.py
-│   │   ├── state.py
-│   │   └── planning/
-│   │       ├── graph.py
-│   │       ├── state.py
-│   │       ├── model.py
-│   │       └── nodes/
-│   │           ├── normalize_input.py
-│   │           ├── assess_learner.py
-│   │           └── plan_roadmap.py
-│   ├── observability/
-│   │   ├── observer.py
-│   │   └── structured_log.py
-│   └── persistence/
-│       ├── models.py
-│       ├── postgres.py
-│       ├── repositories.py
-│       └── checkpoint.py
-├── tests/
-│   ├── contract/
-│   ├── fakes/
-│   ├── integration/
-│   └── unit/
-
-contracts/
-└── learning-event.schema.json
+│   │   ├── schemas/
+│   │   │   ├── learning_tasks.py
+│   │   │   ├── messages.py
+│   │   │   └── learning_events.py
+│   │   ├── dependencies.py           # 待实现
+│   │   ├── errors.py                 # 待实现：HTTP 错误映射
+│   │   └── routes/                   # 待实现
+│   ├── domain/
+│   │   ├── base.py
+│   │   ├── enums.py
+│   │   ├── evidence.py
+│   │   ├── learner_states.py
+│   │   ├── roadmaps.py
+│   │   └── planning.py
+│   ├── db/
+│   │   ├── base.py
+│   │   ├── session.py
+│   │   ├── models/
+│   │   │   ├── learning_tasks.py
+│   │   │   ├── messages.py
+│   │   │   ├── learning_events.py
+│   │   │   ├── learner_states.py
+│   │   │   └── roadmaps.py
+│   │   ├── repositories/
+│   │   │   ├── errors.py
+│   │   │   └── learning.py
+│   │   └── checkpoint.py             # 待实现：独立连接与表所有权
+│   ├── agents/                       # 待实现
+│   │   ├── core_loop/
+│   │   │   ├── graph.py
+│   │   │   ├── state.py
+│   │   │   ├── context.py
+│   │   │   ├── module.py
+│   │   │   ├── planning/
+│   │   │   │   ├── graph.py
+│   │   │   │   ├── state.py
+│   │   │   │   ├── model.py
+│   │   │   │   └── nodes/
+│   │   │   └── nodes/
+│   │   └── chapter_writer/
+│   │       ├── agent.py
+│   │       ├── module.py
+│   │       ├── context.py
+│   │       ├── schemas.py
+│   │       ├── prompts.py
+│   │       └── tools/
+│   ├── services/                     # 有跨入口业务调用时再实现
+│   ├── integrations/                 # 待实现：模型、Tavily、Pexels
+│   └── observability/                # 待实现：结构化运行日志
+└── tests/
+    ├── architecture/
+    ├── contract/
+    ├── unit/
+    │   ├── domain/
+    │   └── db/
+    ├── integration/
+    └── fakes/
 ```
+
+当前已经实现 `main.py`、`config.py`、`api/schemas`、`domain`、`db/models`、`db/repositories` 和连接工厂。图中标注待实现的文件和目录仅表示规划归属，有实际实现时再创建。
+
+HTTP 模型使用 Request/Response 命名，数据库查询直接返回 Entity；领域模型表达学习概念与 JSONB 内部结构。Graph State、Agent Context 与模型结构化输出归对应 Agent 包所有，Agent 不使用 HTTP Response 作为内部上下文。
+
+根目录 `contracts/` 继续保存前后端共享 JSON Schema。后端结构以 [包结构设计](../../design/2026-10-11-backend-package-structure.md) 为准。
 
 ## 第一段：工程基础与 PostgreSQL
 
@@ -177,17 +200,21 @@ Expected: 测试、Lint 和类型检查全部通过。
 - Create: `contracts/start-learning-task.schema.json`
 - Create: `contracts/user-message.schema.json`
 - Create: `contracts/learning-event.schema.json`
-- Create: `backend/src/chapterflow/contracts/learning_event.py`
-- Create: `backend/src/chapterflow/contracts/transport.py`
-- Create: `backend/src/chapterflow/learning_model/models.py`
-- Create: `backend/src/chapterflow/learning_model/planning.py`
+- Create: `backend/src/chapterflow/api/schemas/learning_events.py`
+- Create: `backend/src/chapterflow/api/schemas/learning_tasks.py`
+- Create: `backend/src/chapterflow/api/schemas/messages.py`
+- Create: `backend/src/chapterflow/domain/enums.py`
+- Create: `backend/src/chapterflow/domain/evidence.py`
+- Create: `backend/src/chapterflow/domain/learner_states.py`
+- Create: `backend/src/chapterflow/domain/roadmaps.py`
+- Create: `backend/src/chapterflow/domain/planning.py`
 - Create: `backend/tests/contract/test_shared_input_contracts.py`
-- Create: `backend/tests/unit/learning_model/test_models.py`
+- Create: `backend/tests/unit/domain/test_models.py`
 
 **Interfaces:**
 - `StartLearningTaskRequest(topic, learning_goal, learner_message?, input_id)` 创建学习任务。
-- `UserMessageInput(message_id, reply_to_message_id?, content)` 承载 Agent 对话，不使用 `diagnostic_answer` 表单。
-- `LearningEventBatchInput(input_id, events)` 承载章节内已发生的学习事实；`learning_task_id` 只来自 URL 路径。
+- `UserMessageRequest(message_id, reply_to_message_id?, content)` 承载 Agent 对话，不使用 `diagnostic_answer` 表单。
+- `LearningEventBatchRequest(input_id, events)` 承载章节内已发生的学习事实；`learning_task_id` 只来自 URL 路径。
 - `answer_changed` 和 `answer_evaluated` 只属于前端页面状态，不进入共享 `LearningEvent`。
 - `LearnerState` 支持 Markdown 总结和结构化能力项。
 - `Roadmap`、`RoadmapNode`、`Evidence`、`PlanningResult` 均为纯领域类型，不导入 FastAPI、SQLAlchemy 或 LangGraph。
@@ -200,7 +227,7 @@ Expected: 测试、Lint 和类型检查全部通过。
 - [x] **Step 2: 运行测试并确认失败**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/contract/test_shared_input_contracts.py tests/unit/learning_model/test_models.py -q
+.\.conda\python.exe -m pytest tests/contract/test_shared_input_contracts.py tests/unit/domain/test_models.py -q
 ```
 
 - [x] **Step 3: 编写 JSON Schema 与 Pydantic/领域模型**
@@ -210,7 +237,7 @@ JSON Schema 是 `LearningEvent` 的语言无关事实来源；Python 模型验�
 - [x] **Step 4: 运行本任务验证**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/contract tests/unit/learning_model -q
+.\.conda\python.exe -m pytest tests/contract tests/unit/domain -q
 .\.conda\python.exe -m pyright src
 ```
 
@@ -222,17 +249,26 @@ Expected: 前端现有事件样例通过，领域不变量由构造时校验保�
 - Create: `backend/alembic.ini`
 - Create: `backend/migrations/env.py`
 - Create: `backend/migrations/versions/0001_create_planning_tables.py`
-- Create: `backend/src/chapterflow/learning_model/repositories.py`
-- Create: `backend/src/chapterflow/persistence/models.py`
-- Create: `backend/src/chapterflow/persistence/postgres.py`
-- Create: `backend/src/chapterflow/persistence/repositories.py`
+- Create: `backend/src/chapterflow/db/repositories/errors.py`
+- Create: `backend/src/chapterflow/db/base.py`
+- Create: `backend/src/chapterflow/db/models/learning_tasks.py`
+- Create: `backend/src/chapterflow/db/models/messages.py`
+- Create: `backend/src/chapterflow/db/models/learning_events.py`
+- Create: `backend/src/chapterflow/db/models/learner_states.py`
+- Create: `backend/src/chapterflow/db/models/roadmaps.py`
+- Create: `backend/src/chapterflow/db/session.py`
+- Create: `backend/src/chapterflow/db/repositories/learning.py`
 - Create: `backend/tests/fakes/repositories.py`
 - Create: `backend/tests/integration/persistence/test_postgres_repository.py`
 
 **Interfaces:**
-- `ProductRepository` 暴露领域操作，不暴露 Session：
-  - `create_task(...)`，同时保存可追溯的 task intake；
-  - `get_task_context(task_id)`
+- `LearningRepository` 直接接收现有 Request 或领域模型，返回 ORM Entity，不暴露 Session：
+  - `create_task(task_id, request)`，同时保存请求原文，不把服务端生成的 `task_id` 塞入 intake payload；
+  - `get_task(task_id)`
+  - `get_latest_learner_state(task_id)`
+  - `get_evidence_batch(learner_state_id)`
+  - `get_latest_roadmap(task_id)`
+  - `get_roadmap_version(task_id, version)`
   - `append_user_message(task_id, message)`
   - `append_learning_events(task_id, batch)`
   - `append_learner_state(...)`
@@ -265,7 +301,7 @@ docker ps --filter "ancestor=postgres:16"
 
 - [x] **Step 4: 实现领域 Repository Interface 与 PostgreSQL Adapter**
 
-使用 SQLAlchemy 2 async engine 和短生命周期 session。领域层只依赖 `ProductRepository` Protocol；集成测试通过环境变量指向测试数据库。
+使用 SQLAlchemy 2 async engine 和短生命周期 session。`LearningRepository` 是具体实现，直接返回 `db/models` 下的 Entity；测试 fake 返回相同 Entity 类型，不为 fake 增加生产 Protocol 或返回包装。组合 Context 由 Graph/业务调用方完成；集成测试通过环境变量指向测试数据库。
 
 - [x] **Step 5: 运行 migration 与 Repository 验证**
 
@@ -279,7 +315,7 @@ Expected: migration 可安全前进到 head；Repository 行为测试通过。�
 ### Task 4：接入独立 LangGraph checkpoint
 
 **Files:**
-- Create: `backend/src/chapterflow/persistence/checkpoint.py`
+- Create: `backend/src/chapterflow/db/checkpoint.py`
 - Create: `backend/tests/integration/persistence/test_checkpoint.py`
 
 **Interfaces:**
@@ -312,7 +348,7 @@ Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复�
 
 - 工程目录和依赖清单；
 - migration 前进/回退结果；
-- ProductRepository 与 checkpoint 恢复测试结果；
+- LearningRepository 与 checkpoint 恢复测试结果；
 - 需要用户确认的任何本地 PostgreSQL 配置差异。
 
 未经确认，不进入 Planning Subgraph。
@@ -324,10 +360,10 @@ Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复�
 ### Task 5：实现确定性的输入归一化
 
 **Files:**
-- Create: `backend/src/chapterflow/learning_loop/state.py`
-- Create: `backend/src/chapterflow/learning_loop/planning/state.py`
-- Create: `backend/src/chapterflow/learning_loop/planning/nodes/normalize_input.py`
-- Create: `backend/tests/unit/learning_loop/planning/test_normalize_input.py`
+- Create: `backend/src/chapterflow/agents/core_loop/state.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/state.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/nodes/normalize_input.py`
+- Create: `backend/tests/unit/agents/core_loop/planning/test_normalize_input.py`
 
 **Interfaces:**
 - `LearningLoopState` 与确认设计中的字段一致，只保留 ID、当前输入、待回答问题、规划结果和错误。
@@ -346,16 +382,16 @@ Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复�
 - [ ] **Step 3: 运行本任务验证**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/unit/learning_loop/planning/test_normalize_input.py -q
+.\.conda\python.exe -m pytest tests/unit/agents/core_loop/planning/test_normalize_input.py -q
 ```
 
 ### Task 6：实现用户状态判断与 interrupt/resume
 
 **Files:**
-- Create: `backend/src/chapterflow/learning_loop/planning/model.py`
-- Create: `backend/src/chapterflow/learning_loop/planning/nodes/assess_learner.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/model.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/nodes/assess_learner.py`
 - Create: `backend/tests/fakes/planning_model.py`
-- Create: `backend/tests/unit/learning_loop/planning/test_assess_learner.py`
+- Create: `backend/tests/unit/agents/core_loop/planning/test_assess_learner.py`
 
 **Interfaces:**
 - `PlanningModel` 分为两个明确方法：`assess_learner(...)` 与 `plan_roadmap(...)`，避免一个万能 `invoke(dict)`。
@@ -376,16 +412,16 @@ Fake 通过预置决策队列工作，不能在测试中调用真实网络。诊
 - [ ] **Step 3: 运行本任务验证**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/unit/learning_loop/planning/test_assess_learner.py -q
+.\.conda\python.exe -m pytest tests/unit/agents/core_loop/planning/test_assess_learner.py -q
 ```
 
 ### Task 7：实现 Roadmap 唯一写节点与 Planning Graph
 
 **Files:**
-- Create: `backend/src/chapterflow/learning_loop/planning/nodes/plan_roadmap.py`
-- Create: `backend/src/chapterflow/learning_loop/planning/graph.py`
-- Create: `backend/tests/unit/learning_loop/planning/test_plan_roadmap.py`
-- Create: `backend/tests/integration/learning_loop/test_planning_graph.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/nodes/plan_roadmap.py`
+- Create: `backend/src/chapterflow/agents/core_loop/planning/graph.py`
+- Create: `backend/tests/unit/agents/core_loop/planning/test_plan_roadmap.py`
+- Create: `backend/tests/integration/agents/core_loop/test_planning_graph.py`
 
 **Interfaces:**
 - `plan_roadmap` 接收最新 LearnerState、旧 Roadmap（可空）和归一化证据。
@@ -409,7 +445,7 @@ Fake 通过预置决策队列工作，不能在测试中调用真实网络。诊
 - [ ] **Step 4: 运行本段全部验证**
 
 ```powershell
-.\.conda\python.exe -m pytest tests/unit/learning_loop/planning tests/integration/learning_loop/test_planning_graph.py -q
+.\.conda\python.exe -m pytest tests/unit/agents/core_loop/planning tests/integration/agents/core_loop/test_planning_graph.py -q
 .\.conda\python.exe -m ruff check src tests
 .\.conda\python.exe -m pyright src
 ```
@@ -434,12 +470,12 @@ Expected: interrupt/resume、Roadmap 版本化和三种 PlanningResult 路径全
 ### Task 8：装配 LearningLoop、结构化观察器与任务 API
 
 **Files:**
-- Create: `backend/src/chapterflow/learning_loop/module.py`
+- Create: `backend/src/chapterflow/agents/core_loop/module.py`
 - Create: `backend/src/chapterflow/observability/observer.py`
 - Create: `backend/src/chapterflow/observability/structured_log.py`
 - Create: `backend/src/chapterflow/api/dependencies.py`
 - Create: `backend/src/chapterflow/api/errors.py`
-- Create: `backend/src/chapterflow/api/routers/learning_tasks.py`
+- Create: `backend/src/chapterflow/api/routes/learning_tasks.py`
 - Modify: `backend/src/chapterflow/main.py`
 - Create: `backend/tests/integration/api/test_learning_tasks.py`
 

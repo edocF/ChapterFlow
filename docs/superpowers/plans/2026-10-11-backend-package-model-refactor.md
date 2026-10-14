@@ -218,29 +218,31 @@ backend/src/chapterflow/
 - Consumes: all new modules from Tasks 1–3.
 - Produces: one discoverable package structure with no legacy import paths.
 
-- [ ] **Step 1: Add an architecture test for ownership and forbidden legacy imports**
+- [x] **Step 1: Add an architecture test for ownership and forbidden legacy imports**
 
   Assert HTTP schemas live under `api.schemas`, ORM classes live under `db.models`, domain models live under `domain`, and source files no longer import `chapterflow.contracts`, `chapterflow.learning_model` or `chapterflow.persistence`.
 
-- [ ] **Step 2: Run the architecture test and verify RED**
+- [x] **Step 2: Run the architecture test and verify RED**
 
   Expected: failure while legacy packages and imports remain.
 
-- [ ] **Step 3: Update remaining imports, documentation and future task paths, then delete legacy modules**
+- [x] **Step 3: Update remaining imports, documentation and future task paths, then delete legacy modules**
 
   Keep the design document's future `agents/` and `services/` directories conceptual until they gain real code.
 
-- [ ] **Step 4: Run full verification**
+- [x] **Step 4: Run full verification**
 
   ```powershell
   .\.conda\python.exe -m pytest -q
-  .\.conda\Scripts\ruff.exe check .
+  .\.conda\Scripts\ruff.exe check src tests migrations
   .\.conda\Scripts\pyright.exe
   .\.conda\Scripts\alembic.exe check
   .\.conda\python.exe -m pip check
   ```
 
   Expected: all tests pass, Ruff is clean, Pyright reports zero errors, Alembic has no drift, and dependencies are consistent.
+
+**Task 4 实际结果：** 已删除旧 `contracts`、`learning_model`、`persistence` 后端包及临时兼容测试；根目录共享 JSON Schema 保留。新增架构检查验证模型归属、旧包不可导入和源码无旧路径依赖。README、总体设计和后续实施计划同步新路径，并区分已实现基础与待实现 Agent/Graph。全量测试 46 项通过，Ruff、Pyright、Alembic 与 pip 依赖一致性检查通过。
 
 ## Self-Review
 

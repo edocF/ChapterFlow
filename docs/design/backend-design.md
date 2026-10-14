@@ -2,6 +2,8 @@
 
 **状态：** 已确认  
 **日期：** 2026-10-01  
+**目录与持久化接口更新：** 2026-10-14，按已完成的后端包重构同步。
+
 **范围：** Python 后端与核心学习 Loop；不包含 Langfuse、自建 Trace 平台、多 Agent、代码沙箱、音视频与生产部署。
 
 ## 1. 已确认的决定
@@ -54,7 +56,7 @@ LearningLoop 模块（LangGraph）
     ├── 等待用户反馈
     └── 下一步路由
     │
-    ├── ProductRepository ── PostgreSQL 产品表
+    ├── LearningRepository ── PostgreSQL 产品表
     ├── LangGraph Checkpointer ── PostgreSQL checkpoint 表
     └── RunObserver ── MVP 结构化日志
 ```
@@ -322,84 +324,73 @@ backend/
 ├── alembic.ini
 ├── README.md
 ├── .env.example
-├── migrations/                           # 只管理产品表
-│   └── versions/
-├── src/
-│   └── chapterflow/
-│       ├── __init__.py
-│       ├── main.py                       # FastAPI 装配入口
-│       ├── config.py                     # 环境配置
-│       │
-│       ├── api/
-│       │   ├── dependencies.py           # 身份、Repository、LearningLoop 注入
-│       │   ├── errors.py                 # HTTP 错误映射
-│       │   └── routers/
-│       │       ├── learning_tasks.py
-│       │       ├── chapters.py
-│       │       └── runs.py
-│       │
-│       ├── learning_loop/
-│       │   ├── graph.py                  # 唯一 Graph 定义和边
-│       │   ├── state.py                  # LearningLoopState
-│       │   ├── module.py                 # start_task / continue_task Interface
-│       │   ├── planning/
-│       │   │   ├── graph.py              # Planning Subgraph
-│       │   │   ├── state.py
-│       │   │   └── nodes/
-│       │   │       ├── normalize_input.py
-│       │   │       ├── assess_learner.py
-│       │   │       └── plan_roadmap.py
-│       │   └── nodes/
-│       │       ├── assemble_writer_context.py
-│       │       ├── write_chapter.py
-│       │       ├── publish_and_wait.py
-│       │       └── route.py
-│       │
-│       ├── chapter_writer/
-│       │   ├── module.py                 # ChapterWriter Interface
-│       │   ├── react_agent.py            # ReAct 循环
-│       │   ├── context.py                # 后续 Spec 定义写作输入协议
-│       │   └── tools/
-│       │       ├── search_content.py
-│       │       ├── search_images.py
-│       │       ├── workspace.py
-│       │       ├── statebar.py
-│       │       ├── chapter_package.py
-│       │       └── request_replan.py
-│       │
-│       ├── learning_model/
-│       │   ├── models.py                 # Roadmap、LearnerState、Evidence
-│       │   ├── planning.py               # PlanningResult，不定义写作输入
-│       │   └── repositories.py           # 产品 Repository Interface
-│       │
-│       ├── persistence/
-│       │   ├── postgres.py               # SQLAlchemy 异步连接
-│       │   ├── repositories.py           # PostgreSQL Repository Adapter
-│       │   └── checkpoint.py             # AsyncPostgresSaver 装配
-│       │
-│       ├── providers/
-│       │   ├── models.py                 # 模型 Adapter 装配
-│       │   ├── tavily.py                 # Tavily Adapter
-│       │   └── pexels.py                 # Pexels Adapter
-│       │
-│       ├── observability/
-│       │   ├── observer.py               # RunObserver Interface
-│       │   └── structured_log.py         # MVP Adapter
-│       │
-│       └── contracts/
-│           ├── chapter_package.py        # 由共享 Schema 对应的 Pydantic 模型
-│           ├── learning_event.py
-│           └── transport.py              # HTTP 输入输出模型
-│
+├── migrations/                       # 只管理产品表
+├── src/chapterflow/
+│   ├── main.py                       # FastAPI 装配入口
+│   ├── config.py
+│   ├── api/
+│   │   ├── schemas/
+│   │   │   ├── learning_tasks.py
+│   │   │   ├── messages.py
+│   │   │   └── learning_events.py
+│   │   ├── dependencies.py           # 待实现
+│   │   ├── errors.py                 # 待实现：HTTP 错误映射
+│   │   └── routes/                   # 待实现
+│   ├── domain/
+│   │   ├── base.py
+│   │   ├── enums.py
+│   │   ├── evidence.py
+│   │   ├── learner_states.py
+│   │   ├── roadmaps.py
+│   │   └── planning.py
+│   ├── db/
+│   │   ├── base.py
+│   │   ├── session.py
+│   │   ├── models/
+│   │   │   ├── learning_tasks.py
+│   │   │   ├── messages.py
+│   │   │   ├── learning_events.py
+│   │   │   ├── learner_states.py
+│   │   │   └── roadmaps.py
+│   │   ├── repositories/
+│   │   │   ├── errors.py
+│   │   │   └── learning.py
+│   │   └── checkpoint.py             # 待实现：独立连接与表所有权
+│   ├── agents/                       # 待实现
+│   │   ├── core_loop/
+│   │   │   ├── graph.py
+│   │   │   ├── state.py
+│   │   │   ├── context.py
+│   │   │   ├── module.py
+│   │   │   ├── planning/
+│   │   │   │   ├── graph.py
+│   │   │   │   ├── state.py
+│   │   │   │   ├── model.py
+│   │   │   │   └── nodes/
+│   │   │   └── nodes/
+│   │   └── chapter_writer/
+│   │       ├── agent.py
+│   │       ├── module.py
+│   │       ├── context.py
+│   │       ├── schemas.py
+│   │       ├── prompts.py
+│   │       └── tools/
+│   ├── services/                     # 有跨入口业务调用时再实现
+│   ├── integrations/                 # 待实现：模型、Tavily、Pexels
+│   └── observability/                # 待实现：结构化运行日志
 └── tests/
-    ├── unit/
-    │   ├── learning_loop/
-    │   ├── chapter_writer/
-    │   └── learning_model/
+    ├── architecture/
     ├── contract/
+    ├── unit/
+    │   ├── domain/
+    │   └── db/
     ├── integration/
     └── fakes/
 ```
+
+当前已经实现 `main.py`、`config.py`、`api/schemas`、`domain`、`db/models`、`db/repositories` 和连接工厂。图中标注待实现的文件和目录仅表示规划归属，有实际实现时再创建。
+
+HTTP 模型使用 Request/Response 命名，数据库查询直接返回 Entity；领域模型表达学习概念与 JSONB 内部结构。Graph State、Agent Context 与模型结构化输出归对应 Agent 包所有，Agent 不使用 HTTP Response 作为内部上下文。
 
 仓库根目录继续保留：
 
@@ -417,8 +408,8 @@ backend/        Python 后端
 ```python
 class LearningLoop:
     async def start_task(self, request: StartLearningTaskRequest) -> RunHandle: ...
-    async def send_message(self, task_id: str, message: UserMessageInput) -> RunHandle: ...
-    async def record_events(self, task_id: str, events: LearningEventBatchInput) -> RunHandle: ...
+    async def send_message(self, task_id: str, message: UserMessageRequest) -> RunHandle: ...
+    async def record_events(self, task_id: str, events: LearningEventBatchRequest) -> RunHandle: ...
 
 class PlanningModule:
     async def run(self, task_id: str, new_input: PlanningInput) -> PlanningResult: ...
@@ -426,14 +417,19 @@ class PlanningModule:
 class ChapterWriter:
     async def write(self, writer_input: WriterInput) -> ChapterWritingResult: ...
 
-class ProductRepository:
-    async def load_task_context(self, task_id: str) -> TaskContext: ...
-    async def commit_transition(self, transition: LearningTransition) -> None: ...
+class LearningRepository:
+    async def create_task(self, task_id: UUID, request: StartLearningTaskRequest) -> LearningTask: ...
+    async def get_task(self, task_id: UUID) -> LearningTask: ...
+    async def get_latest_learner_state(self, task_id: UUID) -> LearnerStateSnapshot | None: ...
+    async def get_evidence_batch(self, learner_state_id: UUID) -> EvidenceBatch | None: ...
+    async def get_latest_roadmap(self, task_id: UUID) -> RoadmapVersion | None: ...
 ```
 
 - FastAPI 只调用 `LearningLoop`；
 - 主 Graph 通过 Planning Subgraph 更新用户状态和 Roadmap；
-- 主 Graph 只调用 `ChapterWriter` 和 `ProductRepository`；
+- 主 Graph 只调用 `ChapterWriter` 和 `LearningRepository`；
+- `LearningRepository` 是具体持久化实现，方法不向调用方传递 Session 或连接；查询直接返回 `db/models` 中的 Entity，不创建同字段的 Pydantic 返回包装；
+- 学习任务、状态、证据和路线图分别查询，调用方组装所需 Context；HTTP Response 由 API 层按需转换；
 - ChapterWriter 只接触自己的 Context 和工具；
 - `WriterInput` 的字段由后续独立 Spec 决定，本设计不提前冻结；
 - PostgreSQL、模型供应商和未来 Trace 平台都位于可替换 seam 后面。
