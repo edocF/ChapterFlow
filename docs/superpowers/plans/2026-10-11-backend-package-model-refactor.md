@@ -175,23 +175,23 @@ backend/src/chapterflow/
   async def finish_run(task_id: UUID, run_id: UUID, status: TaskStatus) -> LearningTask
   ```
 
-- [ ] **Step 1: Rewrite unit and integration expectations for direct ORM returns**
+- [x] **Step 1: Rewrite unit and integration expectations for direct ORM returns**
 
   Remove assertions against `.task`, `.created`, `.state`, `.evidence` and `.roadmap` wrappers. Assert ORM types and columns directly. Add tests for latest-state/latest-roadmap queries and explicit evidence lookup.
 
-- [ ] **Step 2: Run Repository tests and verify RED**
+- [x] **Step 2: Run Repository tests and verify RED**
 
   Expected: imports or return-type assertions fail because the entity-first Repository does not exist.
 
-- [ ] **Step 3: Move errors and implement `LearningRepository` using the new models**
+- [x] **Step 3: Move errors and implement `LearningRepository` using the new models**
 
   Preserve transaction scopes and concurrency handling. `create_task` stores only the HTTP request payload in `TaskIntake.payload`; replaying the same request with a newly generated `task_id` returns the originally persisted `LearningTask`.
 
-- [ ] **Step 4: Adapt the in-memory fake to the same observable behavior**
+- [x] **Step 4: Adapt the in-memory fake to the same observable behavior**
 
   The fake may use simple in-memory records but must return the same ORM model classes. Do not create production Protocol or Repository Pydantic models solely for the fake.
 
-- [ ] **Step 5: Run unit and PostgreSQL integration tests**
+- [x] **Step 5: Run unit and PostgreSQL integration tests**
 
   ```powershell
   .\.conda\python.exe -m pytest tests/unit/db/test_learning_repository.py -q
@@ -199,6 +199,8 @@ backend/src/chapterflow/
   ```
 
   Expected: both suites pass against the local PostgreSQL container.
+
+**Task 3 实际结果：** 新 `LearningRepository` 直接接收现有 Request 与领域模型，直接返回 ORM Entity；任务、最新状态、证据批次与路线图分别查询。相同创建请求即使重试时使用新的 `task_id`，也返回第一次创建的任务；`TaskIntake.payload` 只存请求字段。fake 返回同一组 Entity 类型。定向测试 21 项通过，全量测试 44 项通过，Ruff、Pyright 与 Alembic 检查通过。旧包保留到 Task 4 清理，新 Repository 和相关测试已不引用它们。
 
 ### Task 4: Remove legacy packages and align documentation
 
