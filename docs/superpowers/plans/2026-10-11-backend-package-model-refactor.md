@@ -242,7 +242,7 @@ backend/src/chapterflow/
 
   Expected: all tests pass, Ruff is clean, Pyright reports zero errors, Alembic has no drift, and dependencies are consistent.
 
-**Task 4 实际结果：** 已删除旧 `contracts`、`learning_model`、`persistence` 后端包及临时兼容测试；根目录共享 JSON Schema 保留。新增架构检查验证模型归属、旧包不可导入和源码无旧路径依赖。README、总体设计和后续实施计划同步新路径，并区分已实现基础与待实现 Agent/Graph。全量测试 46 项通过，Ruff、Pyright、Alembic 与 pip 依赖一致性检查通过。
+**Task 4 实际结果：** 已删除旧 `contracts`、`learning_model`、`persistence` 后端包及临时兼容测试；根目录共享 JSON Schema 保留。新增架构检查验证模型归属、旧包不可导入和源码无旧路径依赖。README、总体设计和后续实施计划同步新路径，并区分已实现基础与待实现 Agent/Graph。独立审查补充旧 intake 重放兼容测试后，全量测试 47 项通过，Ruff、Pyright、Alembic 与 pip 依赖一致性检查通过。
 
 ## Self-Review
 
@@ -250,3 +250,21 @@ backend/src/chapterflow/
 - Type consistency: Repository 全程返回 Task 2 定义的 ORM model；领域输入来自 Task 1。
 - Scope: 未引入 Graph、Agent、API route、Competency 表或事件批次改造。
 - Main risk: entity-first Repository 会改变测试读取方式，因此先固定 ORM 返回契约，再删除旧包装。
+
+## 最终审查与执行记录
+
+四个任务均已完成，独立只读审查范围为 `038114d..ab4e40e`。审查没有 Critical 问题，发现的 Important 问题已通过一轮修复与回归验证处理：
+
+- 旧版 `TaskIntake.payload` 含服务端 `task_id`，新版保存请求字段。直接比较会把旧数据的正常重试误判为冲突。现支持请求字段完全相同的两种已知格式；旧格式的 `task_id` 必须与 intake 关联任务一致。不同目标等内容仍然拒绝重放。真实 PostgreSQL 测试先确认失败，修复后通过，并重新运行完整测试、静态检查、迁移检查和依赖检查。
+- Minor 暂缓：测试 fake 保存可变 Request 原引用，并返回学习状态、路线图和证据的内部 Entity 引用。调用方修改这些对象时，fake 与真实数据库的对象隔离行为不同。后续测试扩展时可对 Request 和 Entity 列值做深拷贝，当前生产 Repository 不受影响。
+
+执行中的决定：
+
+- 按用户分阶段实现的要求，在现有功能分支逐步提交，没有额外创建工作树。代价是阶段改动共享当前检出目录。
+- 迁移期间旧路径临时转发到新模型，最终统一删除；不长期保留两套模型。
+- PostgreSQL 验证使用项目已确认的本机数据库；Alembic 显式设置 `DATABASE_URL`。若环境改变，需要重新核对连接目标。
+- pytest 使用 importlib 模式，避免不同测试目录下的同名模块冲突；Ruff 检查 `src`、`tests`、`migrations`，排除项目内 Conda 安装库。
+- 同一事务内先 flush 事件批次再写事件，避免插入顺序依赖 Entity 类名。代价是新批次增加一次数据库往返。
+- 本次不实现 Graph、checkpoint、学习任务 API 或 ChapterWriter，也不扩张现有事件输入约束。这些能力仍由后续相应计划完成。
+
+改动保留在现有功能分支；本轮未执行合并或推送。用户的 `.vscode` 文件未纳入提交。

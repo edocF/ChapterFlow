@@ -346,6 +346,38 @@ async def test_event_batch_conflict_does_not_store_its_earlier_events(
     assert await repository.append_learning_events(task_id, corrected) == 0
 
 
+@pytest.mark.asyncio
+async def test_task_creation_replays_intakes_persisted_before_the_refactor(
+    repository: LearningRepository,
+) -> None:
+    from sqlalchemy import update
+
+    from chapterflow.db.models import TaskIntake
+
+    task_id = uuid4()
+    request = create_task_request()
+    await repository.create_task(task_id, request)
+    legacy_payload = {"task_id": str(task_id), **request.model_dump(mode="json")}
+    engine = create_postgres_engine(TEST_DATABASE_URL)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            await session.execute(
+                update(TaskIntake)
+                .where(TaskIntake.input_id == request.input_id)
+                .values(payload=legacy_payload)
+            )
+    finally:
+        await engine.dispose()
+
+    replay = await repository.create_task(uuid4(), request)
+    assert replay.task_id == task_id
+    assert replay.version == 1
+    with pytest.raises(IdempotencyConflictError):
+        await repository.create_task(
+            uuid4(), request.model_copy(update={"learning_goal": "不同的目标"})
+        )
+
+
 def create_task_request() -> StartLearningTaskRequest:
     return StartLearningTaskRequest(
         input_id=uuid4(),

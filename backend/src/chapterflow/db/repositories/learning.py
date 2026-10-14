@@ -59,7 +59,7 @@ class LearningRepository:
         async with self._session_factory() as session, session.begin():
             intake = await session.get(TaskIntake, request.input_id)
             if intake is not None:
-                if intake.payload != payload:
+                if not self._intake_matches_request(intake, request):
                     raise IdempotencyConflictError(
                         "input_id was reused with different task content"
                     )
@@ -97,11 +97,18 @@ class LearningRepository:
     ) -> LearningTask:
         async with self._session_factory() as session:
             intake = await session.get(TaskIntake, request.input_id)
-            if intake is None or intake.payload != request.model_dump(mode="json"):
+            if intake is None or not self._intake_matches_request(intake, request):
                 raise IdempotencyConflictError(
                     "task_id or input_id was reused with different task content"
                 )
             return await self._require_task(session, intake.task_id)
+
+    @staticmethod
+    def _intake_matches_request(intake: TaskIntake, request: StartLearningTaskRequest) -> bool:
+        payload = request.model_dump(mode="json")
+        # Before the refactor, intake also persisted the server-assigned task ID.
+        legacy_payload = {"task_id": str(intake.task_id), **payload}
+        return intake.payload == payload or intake.payload == legacy_payload
 
     async def get_task(self, task_id: UUID) -> LearningTask:
         async with self._session_factory() as session:
