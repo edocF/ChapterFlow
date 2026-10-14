@@ -7,7 +7,8 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from chapterflow.persistence.models import Base
+from chapterflow.db import models  # noqa: F401 -- register all mappings on Base.metadata
+from chapterflow.db.base import Base
 
 config = context.config
 database_url = os.getenv("DATABASE_URL")

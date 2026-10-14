@@ -14,6 +14,7 @@ from chapterflow.contracts.learning_event import (
     LearningEventBatchInput,
 )
 from chapterflow.contracts.transport import UserMessageInput
+from chapterflow.db.session import create_postgres_engine, create_session_factory
 from chapterflow.learning_model.models import (
     CompetencyState,
     Evidence,
@@ -33,7 +34,6 @@ from chapterflow.learning_model.repositories import (
     UnknownEvidenceSourceError,
     VersionConflictError,
 )
-from chapterflow.persistence.postgres import create_postgres_engine, create_session_factory
 from chapterflow.persistence.repositories import PostgresProductRepository
 
 TEST_DATABASE_URL = os.getenv(

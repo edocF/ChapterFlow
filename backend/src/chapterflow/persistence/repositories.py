@@ -229,6 +229,8 @@ class PostgresProductRepository:
                     created_at=now,
                 )
             )
+            # Persist the parent before events; mapper names must not decide insert order.
+            await session.flush()
             for event in accepted_events:
                 interaction_id = None
                 attempt = None

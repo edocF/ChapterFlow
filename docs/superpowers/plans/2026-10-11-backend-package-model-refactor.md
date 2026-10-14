@@ -124,19 +124,19 @@ backend/src/chapterflow/
 - Produces: SQLAlchemy models `LearningTask`, `TaskIntake`, `UserMessage`, `LearningEventBatch`, `LearningEvent`, `LearnerStateSnapshot`, `EvidenceBatch`, `RoadmapVersion`.
 - Produces: `create_postgres_engine(url)` and `create_session_factory(engine)` in `chapterflow.db.session`.
 
-- [ ] **Step 1: Write ORM metadata tests against the new model modules**
+- [x] **Step 1: Write ORM metadata tests against the new model modules**
 
   Assert the eight existing table names remain present in `Base.metadata`, each renamed class is mapped, and no class name ends in `Row`.
 
-- [ ] **Step 2: Run the ORM test and verify RED**
+- [x] **Step 2: Run the ORM test and verify RED**
 
   Expected: import failure because `chapterflow.db` does not exist.
 
-- [ ] **Step 3: Move each existing SQLAlchemy mapping without changing columns or constraints**
+- [x] **Step 3: Move each existing SQLAlchemy mapping without changing columns or constraints**
 
   Rename Python classes only; keep schema name, table names, indexes, foreign keys and JSONB shapes unchanged. Update Alembic `target_metadata` imports.
 
-- [ ] **Step 4: Run ORM tests and Alembic drift check**
+- [x] **Step 4: Run ORM tests and Alembic drift check**
 
   ```powershell
   .\.conda\python.exe -m pytest tests/unit/db/test_models.py -q
@@ -144,6 +144,8 @@ backend/src/chapterflow/
   ```
 
   Expected: tests pass and Alembic reports no new upgrade operations.
+
+**Task 2 实际结果：** 新 ORM 测试 3 项通过，后端全量测试 34 项通过，Ruff 和 Pyright 通过，Alembic 无表结构漂移。执行 Alembic 前需设置本机 `DATABASE_URL`。旧 `persistence.models` 与 `persistence.postgres` 暂时转发到新包；回归发现改名影响事件插入顺序，已在原事务内先 flush 批次，再写事件。pytest 使用 importlib 模式避免不同目录下同名测试模块冲突。
 
 ### Task 3: Make the PostgreSQL Repository entity-first
 
