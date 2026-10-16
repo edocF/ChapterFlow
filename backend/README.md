@@ -10,6 +10,7 @@ src/chapterflow/
 ├── config.py              # 环境配置
 ├── api/schemas/           # HTTP Request 和 Response，按业务命名文件
 ├── domain/                # 学习状态、证据、路线图与规划结果
+├── agents/core_loop/      # 学习循环状态和已实现的输入归一化节点
 └── db/
     ├── base.py            # ORM 基类与产品 Schema 名
     ├── session.py         # 异步连接与 Session 工厂
@@ -32,7 +33,11 @@ task = await repository.create_task(uuid4(), request)
 response = LearningTaskResponse.model_validate(task)
 ```
 
-目前已完成工程基础、共享输入协议、领域模型、产品数据持久化和 checkpoint 装配。学习任务 API、业务 Graph 和 ChapterWriter 仍待实现；未来分别放在 `api/routes`、`agents/core_loop` 与 `agents/chapter_writer`，有实际代码时再创建。
+目前已完成工程基础、共享输入协议、领域模型、产品数据持久化、checkpoint 装配，以及 Planning 的输入归一化节点。学习任务 API、业务 Graph 连边、学习状态判断、Roadmap 规划和 ChapterWriter 仍待实现。
+
+`normalize_input(state, repository)` 接收现有创建请求、对话消息或事件批次的 JSON 内容，复用 Request 校验并保存原始事实；输出包含 payload、可追溯来源和输入键的归一化结果。它不调用模型，也不生成 Evidence、掌握判断或 Roadmap。
+
+`processed_input_keys` 是 Graph 内部的成功消费记录，以来源类型和原始 ID 组成。归一化只读取这些键，后续节点成功处理后才追加。数据库已经保存但尚未分析的输入仍会返回；已经处理过的事件换一个批次上传也不会重复进入候选输入。该字段由后端 Graph 维护，不属于 HTTP 请求协议。
 
 ## 本地环境
 

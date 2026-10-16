@@ -382,21 +382,27 @@ checkpoint 测试使用随机的独立 Schema，并仅清理本次创建的 Sche
 - `LearningLoopState` 与确认设计中的字段一致，只保留 ID、当前输入、待回答问题、规划结果和错误。
 - `PlanningState` 在子图内部额外保存归一化输入与诊断过程，但不得出现 Chapter Package 或 Writer Context。
 - `normalize_input(state, repository) -> dict` 是确定性异步节点，不调用模型。
-- 重复 `input_id` 返回 `is_duplicate=True`，不得再次形成证据。
+- 外层与子图共享 `processed_input_keys`，只保存来源类型与原始 ID；后续节点成功消费后才追加，归一化节点只读取。
+- 已成功消费的输入重复提交返回 `is_duplicate=True`，不再次交给学习判断；仅原始事实已落库但还未分析的输入仍返回候选数据。
+- 事件按 `event_id` 识别，即使换了批次 `input_id` 也不会重新进入候选输入；重复 ID 携带不同内容仍报冲突。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 覆盖创建输入、Agent 对话消息、学习事件批次、重复输入和基础字段清洗；断言节点没有模型依赖。
 
-- [ ] **Step 2: 实现最小归一化逻辑**
+- [x] **Step 2: 实现最小归一化逻辑**
 
 本阶段完整实现创建输入和 Agent 对话消息的归一化；学习事件批次先形成证据输入，不在此节点修改 Roadmap。
 
-- [ ] **Step 3: 运行本任务验证**
+- [x] **Step 3: 运行本任务验证**
 
 ```powershell
 .\.conda\python.exe -m pytest tests/unit/agents/core_loop/planning/test_normalize_input.py -q
 ```
+
+**Task 5 完成记录：** 新增 `LearningLoopState`、`PlanningState` 与 `normalize_input`；复用现有 Request 校验与 Repository，不增加传输协议、Repository 包装或生产 Protocol。输出为 JSON 可序列化的待消费 payload、来源和输入键。创建重试返回原任务 ID；自然语言回答保留原消息 ID；事件先统一时区为 UTC，去除批次内相同重复项，拒绝冲突重复项，并过滤已消费事件。不猜测无时区事件的时间，直接在写库前报错。成功标记交给下游处理节点，当前不生成 Evidence 或掌握结论，不写 Roadmap。14 项单元测试（含真实 LangGraph 父子图与 checkpoint 标记传递）和 2 项 PostgreSQL 集成测试通过，全量后端 75 项通过，Ruff、Pyright、Alembic 和依赖检查通过。
+
+后续 Task 6/7 必须在成功消费时更新 `processed_input_keys`，失败时不得追加；组装 Graph 时需根据 `is_duplicate` 跳过重复判断。仅持久化成功不能作为消费完成依据。题目评分依赖尚未定义的题目配置，本阶段只保留答案等原始事实，不伪造评分。
 
 ### Task 6：实现用户状态判断与 interrupt/resume
 

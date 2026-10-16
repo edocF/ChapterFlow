@@ -115,6 +115,10 @@ assess_learner
 
 这是确定性节点，不调用模型。它把诊断回答、互动事件、章节反馈和恢复指令归一化为规划子图可消费的输入，并执行事件去重与基础评分结果整理。
 
+当前已实现创建请求、自然语言对话消息和学习事件批次的归一化；直接复用现有 Request 校验，不增加 HTTP envelope。先保存合法的原始事实，再给出可追溯的来源与待消费输入。暂停/恢复命令及基于题目配置的评分仍由后续任务设计，不把客户端自报分数当成学习判断。
+
+去重依据是 Graph 内部 `processed_input_keys`，而不是“原始记录是否已存在”。只有下游成功消费后才追加输入键；已落库但尚未分析的输入在恢复后继续交给下游。外层和子图共享这个字段，保证下一次子图调用仍能识别已处理的输入。事件按原 `event_id` 去重，换批次不会变成新学习事实。
+
 #### `assess_learner`
 
 只负责判断用户当前学习状态：
@@ -214,6 +218,7 @@ class LearningLoopState(TypedDict):
     evidence_batch_id: str | None
     planning_result: dict | None
     error: dict | None
+    processed_input_keys: list[str]
 ```
 
 用户学习状态可以包含 Markdown 总结和结构化能力记录，但 Graph 顶层字段必须稳定、可序列化、可迁移。
@@ -238,7 +243,7 @@ MVP 直接使用一个 PostgreSQL 数据库，但区分产品数据与 Graph che
 
 由 `AsyncPostgresSaver` 管理，只保存 Graph 执行状态。业务代码不能把 checkpoint 当成产品查询库，前端也不能直接读取 checkpoint。
 
-当前已实现 `db/checkpoint.py` 与 FastAPI lifespan 装配。使用独立 Psycopg 连接与默认 `chapterflow_checkpoints` Schema，通过 `CHECKPOINT_DATABASE_URL`、`CHECKPOINT_SCHEMA` 配置；应用启动时执行 saver setup，关闭时释放连接。产品 Alembic 仅检查 `chapterflow` Schema。真实 PostgreSQL 测试已验证：销毁连接与 Graph 后，以同一 `task_id/thread_id` 和新的 `run_id` 恢复中断。业务 Graph 和 Planning 节点尚未实现。
+当前已实现 `db/checkpoint.py` 与 FastAPI lifespan 装配。使用独立 Psycopg 连接与默认 `chapterflow_checkpoints` Schema，通过 `CHECKPOINT_DATABASE_URL`、`CHECKPOINT_SCHEMA` 配置；应用启动时执行 saver setup，关闭时释放连接。产品 Alembic 仅检查 `chapterflow` Schema。真实 PostgreSQL 测试已验证：销毁连接与 Graph 后，以同一 `task_id/thread_id` 和新的 `run_id` 恢复中断。Planning 已有输入归一化节点，业务 Graph 连边与其余 Planning 节点尚未实现。
 
 产品表使用 SQLAlchemy 2.0 的异步 PostgreSQL Adapter，并由 Alembic 管理迁移；LangGraph checkpoint 表由 checkpointer 自己初始化和升级，不纳入产品 Alembic migration。两组表可以位于同一个数据库，但连接装配和表所有权保持分离。
 
@@ -358,7 +363,7 @@ backend/
 │   │   │   ├── errors.py
 │   │   │   └── learning.py
 │   │   └── checkpoint.py             # 独立连接与表所有权
-│   ├── agents/                       # 待实现
+│   ├── agents/                       # 已有核心状态与输入节点，其余待实现
 │   │   ├── core_loop/
 │   │   │   ├── graph.py
 │   │   │   ├── state.py
@@ -369,6 +374,7 @@ backend/
 │   │   │   │   ├── state.py
 │   │   │   │   ├── model.py
 │   │   │   │   └── nodes/
+│   │   │   │       └── normalize_input.py
 │   │   │   └── nodes/
 │   │   └── chapter_writer/
 │   │       ├── agent.py
@@ -390,7 +396,7 @@ backend/
     └── fakes/
 ```
 
-当前已经实现 `main.py`、`config.py`、`api/schemas`、`domain`、`db/models`、`db/repositories` 和连接工厂。图中标注待实现的文件和目录仅表示规划归属，有实际实现时再创建。
+当前已经实现 `main.py`、`config.py`、`api/schemas`、`domain`、`db/models`、`db/repositories`、连接工厂、checkpoint、核心循环/规划状态与 `normalize_input`。业务 Graph、其余 Planning 节点和 ChapterWriter 仍是规划归属，有实际实现时再创建。
 
 HTTP 模型使用 Request/Response 命名，数据库查询直接返回 Entity；领域模型表达学习概念与 JSONB 内部结构。Graph State、Agent Context 与模型结构化输出归对应 Agent 包所有，Agent 不使用 HTTP Response 作为内部上下文。
 

@@ -1,6 +1,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,6 +10,8 @@ import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 
+from chapterflow.agents.core_loop.planning.nodes.normalize_input import normalize_input
+from chapterflow.agents.core_loop.planning.state import PlanningState
 from chapterflow.api.schemas.learning_events import (
     InteractionLearningEvent,
     LearningEventBatchRequest,
@@ -376,6 +379,71 @@ async def test_task_creation_replays_intakes_persisted_before_the_refactor(
         await repository.create_task(
             uuid4(), request.model_copy(update={"learning_goal": "不同的目标"})
         )
+
+
+@pytest.mark.asyncio
+async def test_normalization_recovers_saved_events_and_produces_traceable_sources(
+    repository: LearningRepository,
+) -> None:
+    task_id = uuid4()
+    state: PlanningState = {
+        "task_id": str(task_id),
+        "run_id": str(uuid4()),
+        "latest_user_input": create_task_request().model_dump(mode="json"),
+    }
+    await normalize_input(state, repository)
+    batch = learning_event_batch()
+    batch.events[0].occurred_at = datetime.fromisoformat("2026-10-16T18:00:00+08:00")
+    # Identical transport duplicates are canonicalized before ORM insertion.
+    batch.events.append(batch.events[0].model_copy(deep=True))
+    state["latest_user_input"] = batch.model_dump(mode="json")
+    first = await normalize_input(state, repository)
+    recovered = await normalize_input(state, repository)
+    assert recovered["is_duplicate"] is False
+    assert recovered["normalized_input"] == first["normalized_input"]
+    assert len(first["normalized_input"]["payload"]["events"]) == 1
+    assert (
+        first["normalized_input"]["payload"]["events"][0]["occurred_at"] == "2026-10-16T10:00:00Z"
+    )
+
+    evidence = Evidence(
+        evidence_id=f"evidence-{uuid4()}",
+        kind=EvidenceKind.CHAPTER_INTERACTION,
+        summary="测试后续节点能引用已落库的学习事实。",
+        confidence=0.6,
+        sources=tuple(
+            EvidenceSource.model_validate(source) for source in first["normalized_input"]["sources"]
+        ),
+    )
+    stored = await repository.append_learner_state(
+        task_id,
+        learner_state(1, evidence_ids=(evidence.evidence_id,)),
+        (evidence,),
+    )
+    assert stored.version == 1
+    state["processed_input_keys"] = first["normalized_input"]["input_keys"]
+    state["latest_user_input"]["input_id"] = str(uuid4())
+    assert (await normalize_input(state, repository))["is_duplicate"] is True
+    assert (await repository.get_latest_learner_state(task_id)).version == 1
+
+
+@pytest.mark.asyncio
+async def test_normalized_message_replay_still_rejects_conflicting_content(
+    repository: LearningRepository,
+) -> None:
+    task_id = uuid4()
+    await repository.create_task(task_id, create_task_request())
+    state: PlanningState = {
+        "task_id": str(task_id),
+        "latest_user_input": {"message_id": f"msg-{uuid4()}", "content": "  我还不了解协程。  "},
+    }
+    first = await normalize_input(state, repository)
+    assert first["normalized_input"]["payload"]["content"] == "我还不了解协程。"
+    state["processed_input_keys"] = first["normalized_input"]["input_keys"]
+    assert (await normalize_input(state, repository))["is_duplicate"] is True
+    state["latest_user_input"]["content"] = "内容发生变化"
+    with pytest.raises(IdempotencyConflictError):
+        await normalize_input(state, repository)
 
 
 def create_task_request() -> StartLearningTaskRequest:
