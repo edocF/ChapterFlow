@@ -169,9 +169,19 @@ async def test_app_startup_fails_if_checkpoint_database_is_unavailable() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ambient_database_url",
+    [None, "postgresql+psycopg://invalid:invalid@127.0.0.1:1/unreachable?connect_timeout=1"],
+)
 async def test_checkpoint_tables_are_excluded_from_product_migrations(
     checkpoint_schema: str,
+    monkeypatch: pytest.MonkeyPatch,
+    ambient_database_url: str | None,
 ) -> None:
+    if ambient_database_url is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", ambient_database_url)
     provider = CheckpointProvider(CHECKPOINT_DATABASE_URL, schema=checkpoint_schema)
     async with provider.open() as saver:
         await saver.setup()
@@ -191,4 +201,6 @@ async def test_checkpoint_tables_are_excluded_from_product_migrations(
         assert {table.schema for table in Base.metadata.tables.values()} == {"chapterflow"}
         config = Config(Path(__file__).parents[3] / "alembic.ini")
         config.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+        # env.py prioritizes DATABASE_URL over the programmatic Alembic URL.
+        monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
         await asyncio.to_thread(command.check, config)

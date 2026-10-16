@@ -349,9 +349,11 @@ Expected: migration 可安全前进到 head；Repository 行为测试通过。�
 
 Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复，且互不依赖。
 
-**Task 4 完成记录（2026-10-16）：** 新增 `CheckpointProvider.open()`，由 FastAPI lifespan 创建、初始化和关闭 `AsyncPostgresSaver` 原生连接，默认使用 `chapterflow_checkpoints` Schema，新增 `CHECKPOINT_SCHEMA` 配置。产品 Alembic 用 Schema 过滤排除 checkpoint 和其他应用的表。真实数据库验证中断恢复、更换 `run_id` 后恢复同一任务、不同任务隔离、重复 setup、启动数据库不可用、调用或 setup 失败时关闭连接，以及 checkpoint 表不触发产品迁移变更。`/health` 单独验证请求不访问数据库，lifespan 另有真实数据库测试。全量后端测试 58 项通过。
+**Task 4 完成记录（2026-10-16）：** 新增 `CheckpointProvider.open()`，由 FastAPI lifespan 创建、初始化和关闭 `AsyncPostgresSaver` 原生连接，默认使用 `chapterflow_checkpoints` Schema，新增 `CHECKPOINT_SCHEMA` 配置。产品 Alembic 用 Schema 过滤排除 checkpoint 和其他应用的表。真实数据库验证中断恢复、更换 `run_id` 后恢复同一任务、不同任务隔离、重复 setup、启动数据库不可用、调用或 setup 失败时关闭连接，以及 checkpoint 表不触发产品迁移变更。`/health` 单独验证请求不访问数据库，lifespan 另有真实数据库测试。全量后端测试 59 项通过；Ruff、Pyright、Alembic 和依赖检查通过。
 
 checkpoint 测试使用随机的独立 Schema，并仅清理本次创建的 Schema；不在共享开发库执行产品 migration downgrade。Windows 上沿用 Selector 事件循环，开发启动使用 README 的 `--reload` 命令。应用启动要求 checkpoint 数据库可用；初始化失败不会暴露一个不能持久化的 checkpointer。下一阶段仍从 Review Gate A 后的 Task 5 开始。
+
+独立审查未发现生产阻断问题。审查指出的迁移检查环境变量覆盖问题已修复：测试显式将 `DATABASE_URL` 指向所选测试库，并验证外部环境存在错误地址时也不会查错库。回归测试先复现连接错误，修正后 59 项全量测试通过。多实例并发迁移、连接池扩容及业务 Graph/API 恢复逻辑仍属于后续范围。
 
 ## Review Gate A：停止并确认基础层
 
