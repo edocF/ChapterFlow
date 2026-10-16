@@ -238,6 +238,8 @@ MVP 直接使用一个 PostgreSQL 数据库，但区分产品数据与 Graph che
 
 由 `AsyncPostgresSaver` 管理，只保存 Graph 执行状态。业务代码不能把 checkpoint 当成产品查询库，前端也不能直接读取 checkpoint。
 
+当前已实现 `db/checkpoint.py` 与 FastAPI lifespan 装配。使用独立 Psycopg 连接与默认 `chapterflow_checkpoints` Schema，通过 `CHECKPOINT_DATABASE_URL`、`CHECKPOINT_SCHEMA` 配置；应用启动时执行 saver setup，关闭时释放连接。产品 Alembic 仅检查 `chapterflow` Schema。真实 PostgreSQL 测试已验证：销毁连接与 Graph 后，以同一 `task_id/thread_id` 和新的 `run_id` 恢复中断。业务 Graph 和 Planning 节点尚未实现。
+
 产品表使用 SQLAlchemy 2.0 的异步 PostgreSQL Adapter，并由 Alembic 管理迁移；LangGraph checkpoint 表由 checkpointer 自己初始化和升级，不纳入产品 Alembic migration。两组表可以位于同一个数据库，但连接装配和表所有权保持分离。
 
 产品 Repository 的 Interface 不暴露 SQLAlchemy Session、数据库连接或 LangGraph checkpoint 类型。
@@ -355,7 +357,7 @@ backend/
 │   │   ├── repositories/
 │   │   │   ├── errors.py
 │   │   │   └── learning.py
-│   │   └── checkpoint.py             # 待实现：独立连接与表所有权
+│   │   └── checkpoint.py             # 独立连接与表所有权
 │   ├── agents/                       # 待实现
 │   │   ├── core_loop/
 │   │   │   ├── graph.py

@@ -1,10 +1,12 @@
-from fastapi.testclient import TestClient
+import pytest
+from httpx import ASGITransport, AsyncClient
 
 from chapterflow.config import Settings
 from chapterflow.main import create_app
 
 
-def test_health_reports_process_liveness_without_database_access() -> None:
+@pytest.mark.asyncio
+async def test_health_reports_process_liveness_without_database_access() -> None:
     settings = Settings(
         database_url="postgresql+psycopg://invalid:invalid@127.0.0.1:1/unreachable",
         checkpoint_database_url="postgresql://invalid:invalid@127.0.0.1:1/unreachable",
@@ -12,8 +14,10 @@ def test_health_reports_process_liveness_without_database_access() -> None:
         _env_file=None,
     )
 
-    with TestClient(create_app(settings)) as client:
-        response = client.get("/health")
+    # Exercise the liveness route separately from database startup in lifespan.
+    transport = ASGITransport(app=create_app(settings))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {

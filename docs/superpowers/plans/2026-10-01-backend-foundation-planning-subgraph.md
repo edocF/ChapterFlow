@@ -10,7 +10,7 @@
 
 **Spec:** `docs/design/backend-design.md`
 
-> 目录与 Repository 接口已于 2026-10-14 按后端包重构同步。原 Task 1–3 的能力保留，后续任务使用本文件的新路径；当前尚未实现 checkpoint、Graph 和学习任务 API。
+> 目录与 Repository 接口已于 2026-10-14 按后端包重构同步。Task 4 checkpoint 于 2026-10-16 完成；原 Task 1–3 的能力保留，后续任务使用本文件的新路径。当前尚未实现业务 Graph 和学习任务 API。
 
 ## Global Constraints
 
@@ -100,7 +100,7 @@ backend/
 │   │   ├── repositories/
 │   │   │   ├── errors.py
 │   │   │   └── learning.py
-│   │   └── checkpoint.py             # 待实现：独立连接与表所有权
+│   │   └── checkpoint.py             # 独立连接与表所有权
 │   ├── agents/                       # 待实现
 │   │   ├── core_loop/
 │   │   │   ├── graph.py
@@ -317,6 +317,13 @@ Expected: migration 可安全前进到 head；Repository 行为测试通过。�
 **Files:**
 - Create: `backend/src/chapterflow/db/checkpoint.py`
 - Create: `backend/tests/integration/persistence/test_checkpoint.py`
+- Create: `backend/tests/unit/db/test_checkpoint.py`
+- Modify: `backend/src/chapterflow/main.py`
+- Modify: `backend/src/chapterflow/config.py`
+- Modify: `backend/migrations/env.py`
+- Modify: `backend/.env.example`
+- Modify: `backend/tests/integration/test_health.py`
+- Modify: `backend/tests/unit/test_config.py`
 
 **Interfaces:**
 - `CheckpointProvider` 负责初始化并提供 `AsyncPostgresSaver`。
@@ -324,15 +331,15 @@ Expected: migration 可安全前进到 head；Repository 行为测试通过。�
 - Graph 的 `thread_id` 固定使用 `task_id`；`run_id` 是一次执行标识，不能替代恢复键。
 - Checkpointer 自己管理其表；Alembic metadata 不包含 checkpoint 表。
 
-- [ ] **Step 1: 写 checkpoint 保存与恢复的失败测试**
+- [x] **Step 1: 写 checkpoint 保存与恢复的失败测试**
 
 构造最小 LangGraph，在相同 `thread_id` 下写入状态后新建 Graph 实例，断言可以从 PostgreSQL 恢复。
 
-- [ ] **Step 2: 实现 CheckpointProvider**
+- [x] **Step 2: 实现 CheckpointProvider**
 
 连接初始化、setup 和关闭都由 FastAPI lifespan 管理；测试使用独立 schema 或独立测试数据库，避免污染产品表断言。
 
-- [ ] **Step 3: 运行本段全部验证**
+- [x] **Step 3: 运行本段全部验证**
 
 ```powershell
 .\.conda\python.exe -m pytest tests/unit tests/contract tests/integration/persistence -q
@@ -341,6 +348,10 @@ Expected: migration 可安全前进到 head；Repository 行为测试通过。�
 ```
 
 Expected: 产品数据和 Graph checkpoint 都能在进程对象重建后恢复，且互不依赖。
+
+**Task 4 完成记录（2026-10-16）：** 新增 `CheckpointProvider.open()`，由 FastAPI lifespan 创建、初始化和关闭 `AsyncPostgresSaver` 原生连接，默认使用 `chapterflow_checkpoints` Schema，新增 `CHECKPOINT_SCHEMA` 配置。产品 Alembic 用 Schema 过滤排除 checkpoint 和其他应用的表。真实数据库验证中断恢复、更换 `run_id` 后恢复同一任务、不同任务隔离、重复 setup、启动数据库不可用、调用或 setup 失败时关闭连接，以及 checkpoint 表不触发产品迁移变更。`/health` 单独验证请求不访问数据库，lifespan 另有真实数据库测试。全量后端测试 58 项通过。
+
+checkpoint 测试使用随机的独立 Schema，并仅清理本次创建的 Schema；不在共享开发库执行产品 migration downgrade。Windows 上沿用 Selector 事件循环，开发启动使用 README 的 `--reload` 命令。应用启动要求 checkpoint 数据库可用；初始化失败不会暴露一个不能持久化的 checkpointer。下一阶段仍从 Review Gate A 后的 Task 5 开始。
 
 ## Review Gate A：停止并确认基础层
 

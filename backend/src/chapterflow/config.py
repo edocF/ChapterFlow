@@ -13,5 +13,6 @@ class Settings(BaseSettings):
 
     database_url: str
     checkpoint_database_url: str
+    checkpoint_schema: str = "chapterflow_checkpoints"
     log_level: str = "INFO"
     app_env: str = "development"

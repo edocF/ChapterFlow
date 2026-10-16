@@ -25,3 +25,4 @@ def test_settings_accepts_injected_local_development_configuration() -> None:
 
     assert settings.app_env == "test"
     assert settings.log_level == "INFO"
+    assert settings.checkpoint_schema == "chapterflow_checkpoints"

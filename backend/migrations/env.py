@@ -8,7 +8,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from chapterflow.db import models  # noqa: F401 -- register all mappings on Base.metadata
-from chapterflow.db.base import Base
+from chapterflow.db.base import SCHEMA_NAME, Base
 
 config = context.config
 database_url = os.getenv("DATABASE_URL")
@@ -22,6 +22,11 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def include_name(name: str | None, type_: str, parent_names: dict[str, str | None]) -> bool:
+    # Checkpointer and other applications own their schemas and migrations.
+    return type_ != "schema" or name == SCHEMA_NAME
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=config.get_main_option("sqlalchemy.url"),
@@ -29,6 +34,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         include_schemas=True,
+        include_name=include_name,
         version_table=config.get_main_option("version_table"),
     )
     with context.begin_transaction():
@@ -40,6 +46,7 @@ def run_sync_migrations(connection: object) -> None:
         connection=connection,
         target_metadata=target_metadata,
         include_schemas=True,
+        include_name=include_name,
         version_table=config.get_main_option("version_table"),
     )
     with context.begin_transaction():
