@@ -1,5 +1,7 @@
 # Backend Package and Model Refactor Implementation Plan
 
+> 历史重构记录（2026-11-29 标记）：已实现的产品模型和存储保留；旧 Graph 相关目录已经删除，不按此计划重建。当前结构见 [后端说明](../../../README.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 将现有后端重构为 Python 常见的 `api/schemas`、`domain`、`db/models`、`db/repositories` 结构，明确 HTTP Request/Response、领域模型和 SQLAlchemy ORM model 的归属，并让 Repository 直接返回 ORM model。

@@ -1,5 +1,7 @@
 # ChapterFlow 后端包结构设计
 
+> 历史重构记录（2026-11-29 标记）：HTTP schema、领域模型与产品存储的归属仍可参考；Graph / Agent 目录已清理。当前结构见 [后端说明](../../README.md)，不按本文件重新创建旧执行包。
+
 ## 目标
 
 ChapterFlow 后端同时包含 HTTP API、LangGraph 学习循环、Chapter ReAct Agent 和 PostgreSQL 持久化。FastAPI 只是一个入口，不能成为整个后端的组织中心。

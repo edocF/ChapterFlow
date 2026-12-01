@@ -1,6 +1,6 @@
 # ChapterFlow 后端 MVP 设计
 
-**状态：** 已确认  
+**状态：** 历史设计。当前直接使用 AgentBase Harness 与 Gateway；本文件中的产品 Graph / Planning Subgraph 方案不再约束实现，AgentBase 自身使用 LangGraph 和 PostgreSQL checkpoint。当前代码见 [后端说明](../../README.md)，有效方案见 [底座设计](../superpowers/specs/2026-12-01-agentbase-foundation-design.md)。
 **日期：** 2026-10-01  
 **目录与持久化接口更新：** 2026-10-14，按已完成的后端包重构同步。
 

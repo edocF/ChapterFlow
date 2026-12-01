@@ -1,5 +1,7 @@
 # ChapterFlow 后端基础与 Planning Subgraph 实施计划
 
+> 历史计划，已停止执行（2026-11-29）：Graph、checkpoint 和 normalize_input 已随新方向清理；下面的任务与检查记录仅供追溯，不继续实施。当前方向见 [nanobot 底座设计](../specs/2026-11-29-nanobot-chapterflow-foundation-design.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Stop at every review gate and wait for user confirmation before continuing.
 
 **Goal:** 完成 ChapterFlow 后端第一段可运行纵切：创建学习任务，按需暂停等待诊断回答，形成用户状态，生成或修订 Roadmap，并持久化一个明确的下一章 topic。

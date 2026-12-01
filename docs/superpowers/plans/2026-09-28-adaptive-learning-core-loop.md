@@ -1,5 +1,7 @@
 # Adaptive Learning Core Loop Implementation Plan
 
+> 历史候选方案，已被替代（2026-11-29）：当前基于 nanobot Harness 开发，不实施本文件的独立学习循环。当前方向见 [底座设计](../specs/2026-11-29-nanobot-chapterflow-foundation-design.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a headless, testable learning loop that turns a topic and goal into a diagnostic, creates one chapter at a time, records explicit learning evidence, adapts the next chapter, and completes only when both coverage and mastery gates pass.

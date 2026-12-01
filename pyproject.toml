@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chapterflow"
+version = "0.1.0"
+description = "ChapterFlow adaptive learning client"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.0.0",
+    "loguru>=0.7.0",
+    "pydantic>=2.0.0",
+    "readability-lxml>=0.8.0",
+    "opensandbox==1.2.1",
+    "croniter>=2.0.0",
+    "langchain>=1.0.0",
+    "langchain-openai>=1.0.0",
+    "langgraph>=1.2.0,<2",
+    "langgraph-checkpoint-postgres>=3.2.1,<4",
+    "langfuse>=3.0.0",
+    "alembic>=1.16,<2",
+    "fastapi>=0.118,<1",
+    "httpx>=0.28,<1",
+    "jsonschema>=4.25,<5",
+    "psycopg[binary,pool]>=3.2,<4",
+    "pydantic-settings>=2.11,<3",
+    "sqlalchemy[asyncio]>=2.0,<3",
+    "uvicorn[standard]>=0.37,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pyright>=1.1,<2",
+    "pytest>=9,<10",
+    "pytest-asyncio>=1,<2",
+    "ruff>=0.13,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["chapterflow*"]
+
+[project.scripts]
+chapterflow = "chapterflow.cli.commands:app"
+
+[tool.setuptools.package-data]
+chapterflow = ["prompts/*.md", "skills/**/*.md", "skills/**/*.sh", "cli/*.html"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider --import-mode=importlib"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "UP"]
+ignore = ["E501"]
+
+[tool.pyright]
+include = ["chapterflow"]
+strict = ["chapterflow/domain", "chapterflow/db", "chapterflow/api/schemas"]
+typeCheckingMode = "standard"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".conda"
