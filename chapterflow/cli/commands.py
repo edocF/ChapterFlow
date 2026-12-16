@@ -179,32 +179,37 @@ def agent(
     message: str = typer.Option(None, "--message", "-m", help="Message to send to the agent"),
     session_id: str = typer.Option("cli:default", "--session", "-s", help="Session ID"),
     resume: bool = typer.Option(False, "--resume", help="Resume unfinished work without new input"),
+    output: str | None = typer.Option(None, "--output", help="Require a saved book: --output book"),
 ):
     """运行单轮、交互对话，或恢复已有回合。"""
-    import psycopg
+    import sqlite3
 
     from chapterflow.cli.runtime_console import present_turn
     from chapterflow.cli.runtime_console import run_interactive as run_console
     from chapterflow.config.loader import load_config
     from chapterflow.runtime.runner import AgentRuntime
-    from chapterflow.session.checkpoint import open_checkpointer, require_postgres_dsn, run_async
+    from chapterflow.session.checkpoint import open_checkpointer, run_async
     from chapterflow.tracing import flush_langfuse, init_langfuse
 
     if resume and message is not None:
         raise typer.BadParameter("--resume does not accept a new --message")
+    if output not in (None, "book"):
+        raise typer.BadParameter("--output must be book")
+    if output is not None and (resume or message is None):
+        raise typer.BadParameter("--output requires --message and cannot be combined with --resume")
     config = load_config()
     try:
-        dsn = require_postgres_dsn(config)
+        checkpoint_path = config.checkpoint_path
         provider = _make_provider(config)
         init_langfuse(config.langfuse)
 
         async def run_once():
             # 整个回合都在 saver 生命周期内完成。
-            async with open_checkpointer(dsn) as checkpointer:
-                agent_loop = _make_agent_loop(config, provider, checkpointer)
+            async with open_checkpointer(checkpoint_path) as checkpointer:
+                agent_loop = await _make_livingbook_loop(config, provider, checkpointer)
                 runtime = AgentRuntime(agent_loop)
                 try:
-                    turn = runtime.start(message, session_id, resume=resume)
+                    turn = runtime.start(message, session_id, resume=resume, required_output=output)
                     try:
                         status = await present_turn(
                             turn, lambda text: console.print(text, markup=False)
@@ -221,8 +226,8 @@ def agent(
                     await agent_loop.close()
 
         async def run_interactive():
-            async with open_checkpointer(dsn) as checkpointer:
-                agent_loop = _make_agent_loop(config, provider, checkpointer)
+            async with open_checkpointer(checkpoint_path) as checkpointer:
+                agent_loop = await _make_livingbook_loop(config, provider, checkpointer)
                 runtime = AgentRuntime(agent_loop)
                 try:
                     await run_console(
@@ -236,9 +241,9 @@ def agent(
     except (ValueError, RuntimeError) as exc:
         console.print(str(exc), markup=False)
         raise typer.Exit(2) from None
-    except psycopg.Error as exc:
+    except (sqlite3.Error, OSError) as exc:
         console.print(
-            f"Database error ({type(exc).__name__}). Check connection settings and run checkpoint-setup."
+            f"Database error ({type(exc).__name__}). Check the SQLite file path and run checkpoint-setup."
         )
         raise typer.Exit(1) from None
     except KeyboardInterrupt:
@@ -251,6 +256,100 @@ def _make_agent_loop(config, provider, checkpointer):
     from chapterflow.agent.factory import make_agent
 
     return make_agent(config, provider, checkpointer)
+
+
+async def _make_livingbook_loop(config, provider, checkpointer):
+    from chapterflow.livingbook.agent import make_livingbook_agent
+    from chapterflow.livingbook.database import LibraryStore
+
+    library = LibraryStore(config.library_path)
+    await library.setup()
+    return make_livingbook_agent(config, provider, checkpointer, library)
+
+
+@app.command("research")
+def research(
+    topic: str = typer.Argument(..., help="Research topic and optional scope/constraints"),
+    output: str | None = typer.Option(
+        None, "--output", "-o", help="Write the verified EvidencePack JSON to this file"
+    ),
+    planner_model: str | None = typer.Option(
+        None, "--planner-model", help="Override supervisor/brief model"
+    ),
+    worker_model: str | None = typer.Option(
+        None, "--worker-model", help="Override sub-researcher model"
+    ),
+    max_concurrent: int | None = typer.Option(
+        None, "--max-concurrent", help="Max parallel sub-researchers per batch"
+    ),
+):
+    """独立运行 DeepSearch Agent 进行主题研究，输出经原文核验的证据包。"""
+    from chapterflow.agent.tools.search import WebSearchTool
+    from chapterflow.agent.tools.web import WebFetchTool
+    from chapterflow.config.loader import load_config
+    from chapterflow.research import DeepSearchAgent
+    from chapterflow.session.checkpoint import run_async
+    from chapterflow.tracing import build_run_config, flush_langfuse, init_langfuse
+
+    config = load_config()
+    try:
+        provider = _make_provider(config)
+        init_langfuse(config.langfuse)
+
+        search_cfg = config.tools.web.search
+        if not search_cfg.text_provider:
+            console.print(
+                "Error: 未配置网页搜索工具，请在 .env 中配置 DeepSeek API Key 或 SearXNG URL。",
+                markup=False,
+            )
+            raise typer.Exit(2)
+
+        rcfg = config.tools.research
+        fetch_cfg = config.tools.web.fetch
+        fetch_tool = WebFetchTool(manager=None, provider=provider, model=worker_model or rcfg.worker_model or config.agents.defaults.model,
+                                  timeout=fetch_cfg.timeout, max_chars=fetch_cfg.max_chars, deepseek_api_key=search_cfg.deepseek_api_key)
+        agent_runner = DeepSearchAgent(
+            provider,
+            search_tool=WebSearchTool(settings=search_cfg),
+            fetch_tool=fetch_tool,
+            planner_model=planner_model or rcfg.planner_model or config.agents.defaults.model,
+            worker_model=worker_model or rcfg.worker_model or config.agents.defaults.model,
+            max_iterations=rcfg.max_iterations,
+            max_concurrent_units=max_concurrent or rcfg.max_concurrent_units,
+            max_researcher_iterations=rcfg.max_researcher_iterations,
+            timeout_seconds=rcfg.timeout_seconds,
+        )
+        run_config = build_run_config("cli:research", user_id="user", tags=["cli", "research"])
+
+        def on_progress(_kind: str, *, text: str = "", **_kw) -> None:
+            if text:
+                console.print(f"[研究进度] {text}", markup=False)
+
+        pack = run_async(agent_runner.run(topic, config=run_config, on_progress=on_progress))
+        console.print(f"\n=== 研究简报 ===\n{pack.research_brief}\n", markup=False)
+        console.print(
+            f"有效发现: {len(pack.findings)} 条 | 已读来源: {len(pack.source_docs)} 篇 | "
+            f"缺口: {len(pack.gaps)} 项 | 告警: {len(pack.warnings)} 条",
+            markup=False,
+        )
+        for item in pack.findings:
+            console.print(f"- [{item.id}/{item.source_id}] {item.claim}", markup=False)
+        if pack.gaps:
+            console.print("\n剩余缺口:", markup=False)
+            for gap in pack.gaps:
+                console.print(f"- {gap}", markup=False)
+        if output is not None:
+            out_path = Path(output)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(pack.model_dump_json(indent=2), encoding="utf-8")
+            console.print(f"\n已保存证据包到 {out_path}", markup=False)
+    except (ValueError, RuntimeError) as exc:
+        console.print(str(exc), markup=False)
+        raise typer.Exit(2) from None
+    except KeyboardInterrupt:
+        console.print("\nResearch cancelled.")
+    finally:
+        flush_langfuse()
 
 
 @app.command("gateway")
@@ -290,7 +389,7 @@ def gateway(
         markup=False,
     )
     try:
-        # 与 CLI 一样，在 Windows SelectorEventLoop 内持有 PostgreSQL 连接。
+        # 与 CLI 一样，在 Windows SelectorEventLoop 内管理本地 checkpoint 生命周期。
         run_async(server.serve())
     except KeyboardInterrupt:
         console.print("Gateway stopped.")
@@ -329,7 +428,7 @@ def check_lesson(
             9: ("check_fastapi_live.py",),
         }.get(
             lesson,
-            ("check_sandbox_live.py", "check_sandbox_postgres.py", "check_sandbox_allowlist.py"),
+            ("check_sandbox_live.py", "check_local_checkpoint.py", "check_sandbox_allowlist.py"),
         )
         for script in live_scripts:
             result = subprocess.run(
@@ -343,20 +442,20 @@ def check_lesson(
 @app.command("checkpoint-setup")
 def checkpoint_setup():
     """Create/migrate checkpoint tables once, without calling a model."""
-    import psycopg
+    import sqlite3
 
     from chapterflow.config.loader import load_config
-    from chapterflow.session.checkpoint import require_postgres_dsn, run_async, setup_checkpoints
+    from chapterflow.session.checkpoint import run_async, setup_checkpoints
 
     try:
-        dsn = require_postgres_dsn(load_config())
-        run_async(setup_checkpoints(dsn))
+        checkpoint_path = load_config().checkpoint_path
+        run_async(setup_checkpoints(checkpoint_path))
     except ValueError as exc:
         console.print(str(exc), markup=False)
         raise typer.Exit(2) from None
-    except psycopg.Error as exc:
+    except (sqlite3.Error, OSError) as exc:
         console.print(
-            f"Database setup failed ({type(exc).__name__}). Check credentials, port and database access."
+            f"Database setup failed ({type(exc).__name__}). Check the SQLite directory permissions."
         )
         raise typer.Exit(1) from None
     console.print("Checkpoint tables are ready.")
@@ -365,17 +464,17 @@ def checkpoint_setup():
 @app.command("checkpoint-state")
 def checkpoint_state(session_id: str = typer.Option("cli:default", "--session", "-s")):
     """Inspect saved messages and pending nodes; does not invoke the model."""
-    import psycopg
+    import sqlite3
 
     from chapterflow.config.loader import load_config
-    from chapterflow.session.checkpoint import open_checkpointer, require_postgres_dsn, run_async
+    from chapterflow.session.checkpoint import open_checkpointer, run_async
 
     config = load_config()
     try:
-        dsn = require_postgres_dsn(config)
+        checkpoint_path = config.checkpoint_path
 
         async def inspect():
-            async with open_checkpointer(dsn) as checkpointer:
+            async with open_checkpointer(checkpoint_path) as checkpointer:
                 agent_loop = _make_agent_loop(config, None, checkpointer)
                 try:
                     snapshot = await agent_loop.inspect_state(session_id)
@@ -392,21 +491,21 @@ def checkpoint_state(session_id: str = typer.Option("cli:default", "--session", 
     except ValueError as exc:
         console.print(str(exc), markup=False)
         raise typer.Exit(2) from None
-    except psycopg.Error as exc:
+    except (sqlite3.Error, OSError) as exc:
         console.print(
-            f"Database read failed ({type(exc).__name__}). Check settings and checkpoint-setup."
+            f"Database read failed ({type(exc).__name__}). Check the SQLite file path and checkpoint-setup."
         )
         raise typer.Exit(1) from None
 
 
 def _manage_sandbox(session_id: str, *, reset: bool):
     from chapterflow.config.loader import load_config
-    from chapterflow.session.checkpoint import open_checkpointer, require_postgres_dsn, run_async
+    from chapterflow.session.checkpoint import open_checkpointer, run_async
 
     config = load_config()
 
     async def manage():
-        async with open_checkpointer(require_postgres_dsn(config)) as checkpointer:
+        async with open_checkpointer(config.checkpoint_path) as checkpointer:
             agent_loop = _make_agent_loop(config, None, checkpointer)
             try:
                 if reset:
@@ -531,8 +630,8 @@ def inspect_context(
     if not local_prompts:
         init_langfuse(config.langfuse)
     try:
-        server = create_server(ContextBuilder(config.workspace_path), port=port)
-    except OSError as exc:
+        server = create_server(ContextBuilder(config.workspace_path, identity_prompt=config.agents.defaults.identity_prompt), port=port)
+    except (OSError, ValueError) as exc:
         console.print(f"[red]Could not start context preview: {exc}[/red]")
         raise typer.Exit(1) from None
     url = f"http://127.0.0.1:{server.server_port}"

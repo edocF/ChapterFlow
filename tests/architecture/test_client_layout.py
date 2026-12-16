@@ -30,4 +30,5 @@ def test_client_configuration_and_prompt_assets_are_local():
 
     assert Config.model_config["env_prefix"] == "CHAPTERFLOW_"
     assert Settings.__module__ == "chapterflow.config.schema"
-    assert resources.files("chapterflow.prompts").joinpath("identity.md").is_file()
+    for name in ("generic-identity.md", "livingbook-identity.md", "agent-instructions.md"):
+        assert resources.files("chapterflow.prompts").joinpath(name).is_file()

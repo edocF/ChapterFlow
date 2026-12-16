@@ -1,4 +1,4 @@
-"""真实 PostgreSQL/沙箱子 Agent 验收；模型使用脚本，不产生模型费用。"""
+"""真实 SQLite/沙箱子 Agent 验收；模型使用脚本，不产生模型费用。"""
 import uuid
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
@@ -8,7 +8,7 @@ from check_lesson8 import ParentAndChildProvider
 from chapterflow.agent.factory import make_agent
 from chapterflow.config.loader import load_config
 from chapterflow.runtime.runner import AgentRuntime
-from chapterflow.session.checkpoint import open_checkpointer, require_postgres_dsn, run_async
+from chapterflow.session.checkpoint import open_checkpointer, run_async
 
 
 async def check():
@@ -24,9 +24,9 @@ async def check():
         AIMessage(content='', tool_calls=[call('read_file', {'path': '/workspace/memo.txt'}, 'child-read')]),
         AIMessage(content='memo.txt contains lesson8 shared file.'),
     ])
-    async with open_checkpointer(require_postgres_dsn(settings)) as saver:
+    async with open_checkpointer(settings.checkpoint_path) as saver:
         agent = make_agent(settings, provider, saver)
-        agent.context.build_model_messages = lambda history: [SystemMessage(content='live lesson8 parent'), *history]
+        agent.context.build_model_messages = lambda history, **kwargs: [SystemMessage(content='live lesson8 parent'), *history]
         runtime = AgentRuntime(agent)
         try:
             turn = runtime.start('Private parent request: prepare files, delegate and continue your own work.', session)
@@ -42,7 +42,7 @@ async def check():
             assert state.next == ()
             child_binding = provider.child.seen[0][1]['configurable']['sandbox']
             assert child_binding == state.values['sandbox']
-            print('PASS: parent continues work and collects the child result; PostgreSQL stores parent receipts only')
+            print('PASS: parent continues work and collects the child result; SQLite stores parent receipts only')
             events = [event async for event in turn.events()]
             assert any(e.kind == 'message' and '子任务' in e.text for e in events)
             assert events[-1].status == 'completed'

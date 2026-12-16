@@ -12,7 +12,7 @@ def test_client_config_merges_user_json_project_env_and_process_env(tmp_path, mo
             {
                 "providers": {"deepseek": {"apiKey": "json-key"}},
                 "agents": {"defaults": {"maxTokens": 1234}},
-                "checkpoint": {"postgresDsn": "postgresql://json@localhost/json"},
+                "checkpoint": {"sqlitePath": "json.sqlite"},
             }
         ),
         encoding="utf-8",
@@ -20,7 +20,7 @@ def test_client_config_merges_user_json_project_env_and_process_env(tmp_path, mo
     env_file = tmp_path / ".env"
     env_file.write_text(
         "CHAPTERFLOW_PROVIDERS__DEEPSEEK__API_KEY=dotenv-key\n"
-        "CHAPTERFLOW_CHECKPOINT__POSTGRES_DSN=postgresql://dotenv@localhost/dotenv\n",
+        "CHAPTERFLOW_CHECKPOINT__SQLITE_PATH=dotenv.sqlite\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(client_config, "get_config_path", lambda: user_config)
@@ -30,7 +30,7 @@ def test_client_config_merges_user_json_project_env_and_process_env(tmp_path, mo
     assert config.providers.deepseek.api_key == "process-key"
     assert config.agents.defaults.max_tokens == 1234
     assert (
-        config.checkpoint.postgres_dsn.get_secret_value() == "postgresql://dotenv@localhost/dotenv"
+        str(config.checkpoint.sqlite_path) == "dotenv.sqlite"
     )
     assert "postgresql://" not in config.model_dump_json()
 

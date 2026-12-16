@@ -4,7 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from chapterflow.api.app import create_app
-from chapterflow.config import Settings
+from chapterflow.config import Config, Settings
 from chapterflow.runtime.runner import AgentRuntime
 
 
@@ -37,10 +37,10 @@ def settings():
 
 
 @pytest.mark.asyncio
-async def test_chapterflow_gateway_runs_replays_cancels_and_closes():
+async def test_chapterflow_gateway_runs_replays_cancels_and_closes(tmp_path):
     agent = ScriptAgent()
     runtime = AgentRuntime(agent)
-    app = create_app(settings(), runtime=runtime)
+    app = create_app(settings(), runtime=runtime, config=Config(storage={"root": str(tmp_path)}, _env_file=None))
     async with app.router.lifespan_context(app):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://127.0.0.1"
@@ -49,6 +49,7 @@ async def test_chapterflow_gateway_runs_replays_cancels_and_closes():
                 "/turns", json={"session_key": "chapterflow:task:chapter", "message": "hello"}
             )
             assert start.status_code == 202
+            assert start.headers["Content-Security-Policy"] == "frame-src 'self'"
             turn = start.json()
             await runtime.active_turn.wait()
             result = (await client.get(turn["result_url"])).json()
@@ -76,8 +77,8 @@ async def test_chapterflow_gateway_runs_replays_cancels_and_closes():
 
 
 @pytest.mark.asyncio
-async def test_chapterflow_gateway_keeps_local_origin_policy():
-    app = create_app(settings(), runtime=AgentRuntime(ScriptAgent()))
+async def test_chapterflow_gateway_keeps_local_origin_policy(tmp_path):
+    app = create_app(settings(), runtime=AgentRuntime(ScriptAgent()), config=Config(storage={"root": str(tmp_path)}, _env_file=None))
     async with app.router.lifespan_context(app):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://127.0.0.1"

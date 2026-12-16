@@ -1,11 +1,13 @@
-"""模型输入构建：当前系统提示词 + 对话历史 + 临时环境消息。系统与环境消息不写回 checkpoint。"""
+"""模型输入构建。环境快照来自本轮用户消息，临时环境消息不写回 checkpoint。"""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 
 from langchain_core.messages import (
     BaseMessage,
@@ -13,9 +15,10 @@ from langchain_core.messages import (
     SystemMessage,
 )
 
+from chapterflow.agent.graph import repair_invalid_tool_history
 from chapterflow.agent.memory import MemoryStore
 from chapterflow.agent.skills import SkillsLoader
-from chapterflow.prompts import load_prompt, prompt_metadata
+from chapterflow.prompts import load_prompt, prompt_metadata, read_local_prompt
 from chapterflow.utils.helpers import truncate_with_notice
 
 BOOTSTRAP_MAX_CHARS = 32_000
@@ -34,10 +37,18 @@ class SystemPromptSection:
 class ContextBuilder:
     """集中组装系统提示词和本次模型输入。"""
 
-    BOOTSTRAP_FILES = ["AGENTS.md", "SOUL.md", "USER.md", "TOOLS.md", "IDENTITY.md"]
+    BOOTSTRAP_FILES = ["AGENTS.md", "SOUL.md", "USER.md", "TOOLS.md"]
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, *, identity_prompt: str = "generic-identity"):
+        if not re.fullmatch(r"[a-z][a-z0-9_-]*", identity_prompt):
+            raise ValueError("Invalid identity prompt name; use a template name without a path or extension")
+        try:
+            read_local_prompt(identity_prompt)
+        except FileNotFoundError:
+            raise ValueError(f"Unknown identity prompt: {identity_prompt}") from None
         self.workspace = workspace
+        self.identity_prompt = identity_prompt
+        self._prompt_names: set[str] = set()
         self.memory = MemoryStore(workspace)
         self.skills = SkillsLoader(workspace)
 
@@ -54,7 +65,8 @@ class ContextBuilder:
     def build_system_prompt_sections(self) -> list[SystemPromptSection]:
         """保留区块边界供预览使用，不改变实际发送的文本。"""
         parts = [
-            SystemPromptSection("identity", "身份说明", self._get_identity(), ("prompt:identity",))
+            SystemPromptSection("identity", "身份说明", self._get_identity(),
+                                (f"prompt:{self.identity_prompt}", "prompt:agent-instructions"))
         ]
 
         bootstrap = self._load_bootstrap_files()
@@ -85,23 +97,26 @@ class ContextBuilder:
                 ("prompt:memory-instructions", *self.memory.context_sources),
             )
         )
+        self._prompt_names = {
+            source.removeprefix("prompt:")
+            for section in parts for source in section.sources
+            if source.startswith("prompt:")
+        }
         return parts
 
     def _get_identity(self) -> str:
-        identity = load_prompt("identity").compile(workspace_path="/workspace")
-        return identity + (
-            "\n\n<execution_environment>\n"
-            "Task files and commands run in this session's Linux sandbox under /workspace. "
-            "Use read_context for catalog context:// references; it is read-only. "
-            "Host source paths are provenance, not task paths. "
-            "The execution sandbox has deny-by-default networking with an application-configured allowlist. "
-            "Do not claim to have changed host memory or policy using sandbox tools.\n"
-            "</execution_environment>"
-        )
+        identity = load_prompt(self.identity_prompt).compile(workspace_path="/workspace")
+        instructions = load_prompt("agent-instructions", required_variables=("workspace_path",)).compile(workspace_path="/workspace")
+        return identity + "\n\n" + instructions
 
     def prompt_metadata(self) -> dict[str, Any]:
         """返回当前已加载模板的版本信息，供模型调用追踪使用。"""
-        return prompt_metadata()
+        metadata = prompt_metadata()
+        metadata["prompt_versions"] = {
+            name: version for name, version in metadata["prompt_versions"].items()
+            if name in self._prompt_names
+        }
+        return metadata
 
     def _load_bootstrap_files(self) -> str:
         """按共享字符预算加载 workspace 指令，并标明截断或跳过的文件。"""
@@ -130,14 +145,16 @@ class ContextBuilder:
             )
         return "\n\n".join(parts)
 
-    def build_environment_context(self) -> str:
+    def build_environment_context(self, *, required_output: str | None = None) -> str:
         """生成本次推理使用的时间、时区与 workspace 信息。"""
         now = datetime.now().astimezone()
+        requirement = f"  <required_output>{escape(required_output)}</required_output>\n" if required_output else ""
         return (
             "<environment_context>\n"
-            f"  <current_time>{now.strftime('%Y-%m-%d %H:%M (%A)')}</current_time>\n"
+            f"  <turn_started_at>{now.strftime('%Y-%m-%d %H:%M (%A)')}</turn_started_at>\n"
             f"  <timezone>{now.strftime('%z')}</timezone>\n"
             "  <workspace>/workspace</workspace>\n"
+            f"{requirement}"
             "</environment_context>"
         )
 
@@ -145,13 +162,33 @@ class ContextBuilder:
     # Model messages
     # ------------------------------------------------------------------
 
-    def build_model_messages(self, history: list[BaseMessage]) -> list[BaseMessage]:
-        """在最近的用户消息前插入环境信息，保持工具调用顺序与原历史不变。"""
+    def build_model_messages(self, history: list[BaseMessage], *, required_output: str | None = None) -> list[BaseMessage]:
+        """组装本次模型输入，保持本轮工具消息顺序，不改写 checkpoint。"""
         # 临时系统消息只用于本次推理。
         system = SystemMessage(content=self.build_system_prompt())
+        # An attachment belongs to the latest explicit request, including when
+        # the current request is being repaired or resumed after a tool reply.
+        first_message = 0
+        history = history.copy()
         for index in range(len(history) - 1, -1, -1):
             message = history[index]
-            if isinstance(message, HumanMessage):
-                environment_message = HumanMessage(content=self.build_environment_context())
-                return [system, *history[:index], environment_message, *history[index:]]
+            if not isinstance(message, HumanMessage) or message.additional_kwargs.get("chapterflow_internal"):
+                continue
+            request = message.additional_kwargs.get("chapterflow_request", {})
+            continuation = request.get("continuation_context")
+            feedback = request.get("context_attachment")
+            # The frozen context marks new scoped turns. Older pending turns
+            # keep their original history and remain resumable without migration.
+            if request.get("book_continuation") and isinstance(continuation, str):
+                first_message = index
+            attachments = [part for part in (continuation, feedback) if isinstance(part, str) and part]
+            if isinstance(message.content, str) and attachments:
+                history[index] = message.model_copy(update={"content": "\n\n".join([message.content, *attachments])})
+            environment = message.additional_kwargs.get("turn_environment")
+            if not environment:
+                # Legacy checkpoints have no reliable start time.
+                requirement = f"<required_output>{escape(required_output)}</required_output>" if required_output else ""
+                environment = f"<environment_context><workspace>/workspace</workspace>{requirement}</environment_context>"
+            history.insert(index, HumanMessage(content=environment))
+            return [system, *repair_invalid_tool_history(history[first_message:])]
         raise ValueError("没有找到 HumanMessage")

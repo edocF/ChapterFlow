@@ -28,13 +28,10 @@ class ExerciseChecks(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.temp.cleanup)
 
     def test_step1_config(self):
-        key = "CHAPTERFLOW_CHECKPOINT__POSTGRES_DSN"
-        dsn = "postgresql://postgres:example@127.0.0.1:5432/mydb"
-        with patch.dict(os.environ, {key: dsn}):
+        key = "CHAPTERFLOW_CHECKPOINT__SQLITE_PATH"
+        with patch.dict(os.environ, {key: str(self.workspace / "checkpoints.sqlite")}):
             config = Config()
-        self.assertTrue(hasattr(config, "checkpoint"), "步骤 1：把 CheckpointConfig 接入根 Config")
-        self.assertEqual(config.checkpoint.postgres_dsn.get_secret_value(), dsn)
-        self.assertNotIn("example", str(config.model_dump()))
+        self.assertEqual(config.checkpoint_path, self.workspace / "checkpoints.sqlite")
 
     def test_step3_context(self):
         builder = ContextBuilder(self.workspace)

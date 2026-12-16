@@ -19,7 +19,7 @@ describe("ChapterRenderer", () => {
           section: {
             type: "Section",
             props: { title: "先区分两个动作", purpose: "建立判断框架" },
-            children: ["text", "example"],
+            children: ["text", "example", "illustration"],
           },
           text: {
             type: "RichText",
@@ -32,6 +32,15 @@ describe("ChapterRenderer", () => {
               title: "咖啡价格上涨",
               body: "观察消费者购买量怎样变化。",
               kind: "application",
+            },
+            children: [],
+          },
+          illustration: {
+            type: "Image",
+            props: {
+              src: "https://images.example.org/supply.svg",
+              alt: "供需曲线示意图",
+              attribution: "Alex · CC BY 4.0",
             },
             children: [],
           },
@@ -57,6 +66,8 @@ describe("ChapterRenderer", () => {
     expect(screen.getByText("价格变化会让我们沿着原有曲线移动。")).toBeInTheDocument();
     expect(screen.getByText("咖啡价格上涨")).toBeInTheDocument();
     expect(screen.getByText("观察消费者购买量怎样变化。")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "供需曲线示意图" })).toHaveAttribute("src", "https://images.example.org/supply.svg");
+    expect(screen.getByText("Alex · CC BY 4.0")).toBeInTheDocument();
   });
 
   it("shows a safe error state rather than mounting an invalid package", () => {

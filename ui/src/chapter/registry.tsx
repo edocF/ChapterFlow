@@ -17,6 +17,7 @@ import { ChapterFeedback } from "../components/interactive/ChapterFeedback";
 import { ChoiceQuestion } from "../components/interactive/ChoiceQuestion";
 import { ConfidenceCheck } from "../components/interactive/ConfidenceCheck";
 import { Hint } from "../components/interactive/Hint";
+import { InteractiveDemo } from "../components/interactive/InteractiveDemo";
 import { InlineFeedback } from "../components/interactive/InlineFeedback";
 import { MatchingTask } from "../components/interactive/MatchingTask";
 import { OrderingTask } from "../components/interactive/OrderingTask";
@@ -38,6 +39,7 @@ export const { registry: chapterRegistry } = defineRegistry(chapterCatalog, {
     Quote: ({ props }) => <Quote {...props} />,
     Image: ({ props }) => <ChapterImage {...props} />,
     CodeBlock: ({ props }) => <CodeBlock {...props} />,
+    InteractiveDemo: ({ props }) => <InteractiveDemo {...props} />,
     Formula: ({ props }) => <Formula {...props} />,
     SourceList: ({ props }) => <SourceList {...props} />,
     ChoiceQuestion: ({ props }) => <ChoiceQuestion {...props} />,

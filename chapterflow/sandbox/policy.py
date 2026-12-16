@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from chapterflow.config.schema import SandboxConfig
 
 WORKSPACE = "/workspace"
-POLICY_REVISION = "session-v1"
+POLICY_REVISION = "session-v2-resources"
 PRIVATE_NETWORKS = (
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -27,14 +27,15 @@ PRIVATE_NETWORKS = (
 )
 
 
-def normalize_task_path(path: str) -> str:
+def normalize_task_path(path: str, *, read_only: bool = False) -> str:
     if not path or any(c in path for c in ("\\", ":", "\x00")) or path.startswith("~"):
-        raise ValueError("Use a sandbox path under /workspace, not a host path")
+        raise ValueError("Use a sandbox path, not a host path or URI")
     if ".." in path.split("/"):
         raise ValueError("Parent traversal is not allowed")
     result = posixpath.normpath(path if path.startswith("/") else f"{WORKSPACE}/{path}")
-    if result != WORKSPACE and not result.startswith(WORKSPACE + "/"):
-        raise ValueError("Task files must stay under /workspace")
+    roots = (WORKSPACE, "/skills", "/memory") if read_only else (WORKSPACE,)
+    if not any(result == root or result.startswith(root + "/") for root in roots):
+        raise ValueError("Read under /workspace, /skills or /memory; writes and working directories must stay under /workspace")
     return result
 
 

@@ -1,20 +1,35 @@
 import ReactMarkdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import { MarkdownCodeBlock } from "../content/CodeBlock";
+import { normalizeMarkdown, safeHref } from "./markdown-utils";
 
-export function SafeMarkdown({ content }: { content: string }) {
+export function SafeMarkdown({ content, className = "safe-markdown" }: { content: string; className?: string }) {
+  const normalized = normalizeMarkdown(content);
   return (
-    <div className="safe-markdown">
+    <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        allowedElements={["p", "ul", "ol", "li", "strong", "em", "a", "code", "pre", "blockquote"]}
-        unwrapDisallowed
+        remarkPlugins={[remarkGfm, remarkMath, remarkBreaks]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
         components={{
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+          pre: MarkdownCodeBlock,
+          table: ({ children }) => (
+            <div className="markdown-table-wrap">
+              <table>{children}</table>
+            </div>
           ),
+          a: ({ href, children }) => {
+            const safe = safeHref(href);
+            if (!safe) return <span>{children}</span>;
+            return (
+              <a href={safe} target="_blank" rel="noreferrer noopener">{children}</a>
+            );
+          },
         }}
       >
-        {content}
+        {normalized}
       </ReactMarkdown>
     </div>
   );

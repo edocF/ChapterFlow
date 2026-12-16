@@ -1,4 +1,5 @@
 import { Sparkles } from "lucide-react";
+import { RichText } from "./RichText";
 
 export function Concept({ title, body }: { title: string; body: string }) {
   return (
@@ -7,7 +8,7 @@ export function Concept({ title, body }: { title: string; body: string }) {
       <div>
         <span className="block-kicker">核心概念</span>
         <h3>{title}</h3>
-        <p>{body}</p>
+        <RichText content={body} />
       </div>
     </aside>
   );

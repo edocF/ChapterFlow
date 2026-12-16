@@ -45,7 +45,7 @@ def call(name, args, ident):
 def make_agent(provider, workspace, **kwargs):
     agent = AgentLoop(provider, workspace, sandbox=OfflineSandboxManager(workspace), **kwargs)
     # 仅为图回归提供假上下文，不是第 5 课的环境消息插入练习答案。
-    agent.context.build_model_messages = lambda history: [
+    agent.context.build_model_messages = lambda history, **kwargs: [
         SystemMessage(content="test prefix"), HumanMessage(content="test environment"), *history,
     ]
     return agent

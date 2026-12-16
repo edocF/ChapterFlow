@@ -91,6 +91,7 @@ class OpenSandboxGateway:
             resource={"cpu": self.settings.cpu, "memory": self.settings.memory},
             network_policy=self.network_policy(),
             connection_config=self.connection,
+            volumes=kwargs.get("volumes"),
         )
 
     async def connect(self, sandbox_id):
@@ -135,6 +136,42 @@ class OpenSandboxGateway:
             status = response.json()
         if status.get("enforcementMode") != "dns+nft":
             raise RuntimeError("Packet-level dns+nft egress enforcement is required")
+
+    async def verify_mounts(self, client, volumes):
+        """验证实际挂载权限和普通用户的工作区访问能力。"""
+        script = r"""
+import json, os, pathlib, re, sys, tempfile
+def mount_path(value):
+    return re.sub(r'\\([0-7]{3})', lambda match: chr(int(match.group(1), 8)), value)
+mounts = {mount_path(p[4]): p[5].split(',') for p in (line.split() for line in pathlib.Path('/proc/self/mountinfo').read_text().splitlines())}
+expected = json.loads(sys.argv[1])
+for path, readonly in expected:
+    if path not in mounts or ('ro' in mounts[path]) != readonly:
+        raise RuntimeError('Sandbox mount permissions do not match configuration: ' + path)
+    os.listdir(path)
+    if path.startswith('/skills/'):
+        pathlib.Path(path, 'SKILL.md').read_text(encoding='utf-8')
+    if readonly:
+        try:
+            with tempfile.TemporaryFile(dir=path): pass
+        except OSError as error:
+            if error.errno not in (13, 30): raise
+        else:
+            raise RuntimeError('Resource mount is writable: ' + path)
+if ['/workspace', False] in expected:
+    if not all(pathlib.Path('/workspace', name).is_file() for name in ['goal.md', 'roadmap.md']):
+        raise RuntimeError('Book mount is missing its goal or roadmap')
+    if any(pathlib.Path('/workspace', name).exists() for name in ['.state', '.history', 'annotations', '.book-id', 'context', 'author', 'published']):
+        raise RuntimeError('Private state or legacy directories are exposed in the book mount')
+    for path in ['/workspace/notes', '/workspace/work']:
+        with tempfile.TemporaryFile(dir=path) as stream:
+            stream.write(b'mount-check')
+print('sandbox-mounts-ok')
+"""
+        expected = json.dumps([(v.mount_path, v.read_only) for v in volumes])
+        result = await client.commands.run(["/usr/local/bin/python", "-I", "-c", script, expected])
+        if result.error is not None or "sandbox-mounts-ok" not in "".join(m.text for m in result.logs.stdout):
+            raise RuntimeError("Sandbox mount verification failed; inspect Docker host path mapping")
 
     async def close(self):
         if self._manager is not None:

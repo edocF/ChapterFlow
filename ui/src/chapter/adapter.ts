@@ -1,6 +1,8 @@
 import { validateSpec, type Spec } from "@json-render/core";
 import { chapterCatalog, componentSchemas, type ChapterComponentName, type ChapterRenderSpec } from "./catalog";
 import { chapterPackageSchema, type ChapterPackage } from "./package-schema";
+import { protectedAssessmentProps } from "./assessment-schema";
+import { validateAssessments } from "./assessment-validation";
 
 export type ChapterPackageIssue = {
   path: string;
@@ -12,7 +14,8 @@ export type ChapterPackageIssue = {
     | "circular_children"
     | "invalid_root_type"
     | "protected_assessment_data"
-    | "invalid_spec";
+    | "invalid_spec"
+    | "invalid_assessment";
   message: string;
 };
 
@@ -20,15 +23,7 @@ export type ChapterPackageResult =
   | { ok: true; chapter: ChapterPackage; renderSpec: ChapterRenderSpec }
   | { ok: false; issues: ChapterPackageIssue[] };
 
-const protectedPropNames = new Set([
-  "answer",
-  "correctAnswer",
-  "correctOptionIds",
-  "correct_order",
-  "correct_pairs",
-  "expectedAnswer",
-  "rubric",
-]);
+const protectedPropNames = new Set(protectedAssessmentProps);
 
 function pathFrom(parts: PropertyKey[]) {
   return parts.map(String).join(".");
@@ -168,5 +163,7 @@ export function parseChapterPackage(input: unknown): ChapterPackageResult {
     render_spec: renderSpec,
   } as ChapterPackage;
 
+  const assessmentIssues = validateAssessments(chapter);
+  if (assessmentIssues.length) return { ok: false, issues: assessmentIssues };
   return { ok: true, chapter, renderSpec };
 }

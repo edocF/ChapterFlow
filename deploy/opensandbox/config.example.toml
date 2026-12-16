@@ -19,7 +19,8 @@ type = "sqlite"
 path = "/root/.opensandbox/opensandbox.db"
 
 [storage]
-allowed_host_paths = ["/nanobot-sandbox-volumes"]
+# start.ps1 allows only book storage, builtin/workspace Skill roots and Memory.
+allowed_host_paths = ["/chapterflow-books-not-configured"]
 
 [docker]
 network_mode = "bridge"

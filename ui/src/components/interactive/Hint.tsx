@@ -1,6 +1,7 @@
 import { Lightbulb } from "lucide-react";
 import { useState } from "react";
 import { useLearningRuntime } from "../../chapter/LearningRuntime";
+import { RichText } from "../content/RichText";
 
 export function Hint({ interaction_id, label = "查看提示", content }: { interaction_id: string; label?: string; content: string }) {
   const runtime = useLearningRuntime();
@@ -19,7 +20,7 @@ export function Hint({ interaction_id, label = "查看提示", content }: { inte
       <button type="button" onClick={reveal} aria-expanded={open}>
         <Lightbulb size={16} aria-hidden="true" />{label}
       </button>
-      {open && <p>{content}</p>}
+      {open && <div className="hint-body"><RichText content={content} /></div>}
     </div>
   );
 }

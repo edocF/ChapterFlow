@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.runnables import RunnableConfig
@@ -25,9 +26,12 @@ class OpenAICompatProvider(LLMProvider):
         api_key: str | None = None,
         api_base: str | None = None,
         default_model: str = "deepseek/deepseek-flash",
+        *,
+        max_retries: int | None = None,
     ):
         super().__init__(api_key, api_base)
         self.default_model = default_model
+        self.max_retries = max_retries
 
         # Detect OpenRouter by api_key prefix or explicit api_base
         self.is_openrouter = bool(
@@ -63,6 +67,7 @@ class OpenAICompatProvider(LLMProvider):
                 base_url=self.api_base,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                max_retries=self.max_retries,
             )
         return self._llms[key]
 
@@ -74,6 +79,8 @@ class OpenAICompatProvider(LLMProvider):
         max_tokens: int = 4096,
         temperature: float = 0.7,
         config: RunnableConfig | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AIMessage:
         """
         Send a chat completion request via LangChain.
@@ -83,7 +90,16 @@ class OpenAICompatProvider(LLMProvider):
         - `acompletion(**kwargs)` + `_parse_response()`  ->  `ainvoke()` already returns a parsed AIMessage
         """
         llm = self._get_llm(model or self.default_model, max_tokens, temperature)
-        runnable = llm.bind_tools(tools, tool_choice="auto") if tools else llm
+        if tools:
+            runnable = llm.bind_tools(tools, tool_choice=tool_choice or "auto")
+        elif response_format:
+            runnable = llm.bind(response_format=response_format)
+        else:
+            runnable = llm
+
+        metadata = (config or {}).get("metadata", {})
+        if metadata.get("chapterflow_vision_turn") and urlsplit(self.api_base or "").hostname == "api.deepseek.com":
+            runnable = runnable.bind(extra_body={"thinking": {"type": "disabled"}})
 
         try:
             return await runnable.ainvoke(list(messages), config=config)

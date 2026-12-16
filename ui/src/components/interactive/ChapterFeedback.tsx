@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLearningRuntime } from "../../chapter/LearningRuntime";
+import { LearningEventError, useLearningRuntime } from "../../chapter/LearningRuntime";
 
 type Difficulty = "too_easy" | "just_right" | "too_hard";
 
@@ -13,8 +13,8 @@ export function ChapterFeedback({ interaction_id, prompt = "这一章的学习�
   const submit = () => {
     if (!difficulty || submitted) return;
     const nextComment = comment.trim();
+    if (!runtime.emit("chapter_feedback_submitted", interaction_id, 1, { difficulty, comment: nextComment })) return;
     runtime.saveDraft(`${interaction_id}#feedback`, { difficulty, comment: nextComment, submitted: true });
-    runtime.emit("chapter_feedback_submitted", interaction_id, 1, { difficulty, comment: nextComment });
     setSubmitted(true);
   };
 
@@ -34,6 +34,7 @@ export function ChapterFeedback({ interaction_id, prompt = "这一章的学习�
         <span>还想告诉 Agent 什么？</span>
         <textarea value={comment} disabled={submitted} placeholder="例如：希望多一些案例，或换一种解释方式……" onChange={(event) => setComment(event.target.value)} />
       </label>
+      <LearningEventError interactionId={interaction_id} />
       {!submitted
         ? <button type="button" className="primary-button" disabled={!difficulty} onClick={submit}>提交章节反馈</button>
         : <p className="feedback-saved" role="status">反馈已记录</p>}

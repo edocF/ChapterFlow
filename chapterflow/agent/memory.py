@@ -52,10 +52,9 @@ class MemoryStore:
         workspaces still get their long-term memory.
         """
         instructions = load_prompt(
-            "memory-instructions", required_variables=("context_read_tool",)
+            "memory-instructions", required_variables=("sandbox_memory_dir",)
         ).compile(
-            memory_dir="context://memory",
-            context_read_tool="read_context",
+            sandbox_memory_dir="/memory",
             summary_max_chars=MEMORY_SUMMARY_MAX_CHARS,
         )
         parts = [instructions]
@@ -68,7 +67,7 @@ class MemoryStore:
             source = self.memory_file
         if summary:
             self.context_sources.append(str(source))
-            reference = f"context://memory/{source.name}"
+            reference = f"/memory/{source.name}"
             summary = truncate_with_notice(summary, MEMORY_SUMMARY_MAX_CHARS, reference)
             parts.append(f'<memory_summary source="{reference}">\n{summary}\n</memory_summary>')
 
@@ -77,7 +76,7 @@ class MemoryStore:
                 self.context_sources.append(f"{self.memory_file}（仅文件索引，正文按需读取）")
             line_count = len(self.read_long_term().splitlines())
             parts.append(
-                f"<memory_files>\n- context://memory/MEMORY.md ({line_count} lines)\n</memory_files>"
+                f"<memory_files>\n- /memory/MEMORY.md ({line_count} lines)\n</memory_files>"
             )
 
         return "<memory>\n" + "\n\n".join(parts) + "\n</memory>"

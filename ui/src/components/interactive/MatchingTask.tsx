@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AskCompanionButton } from "../reading/AskCompanionButton";
-import { useLearningRuntime } from "../../chapter/LearningRuntime";
+import { LearningEventError, useLearningRuntime } from "../../chapter/LearningRuntime";
 import { interactionAnchorId } from "../../reading/anchors";
 import { InlineFeedback } from "./InlineFeedback";
 
@@ -29,7 +29,7 @@ export function MatchingTask({
 
   const submit = () => {
     const assessment = runtime.assessment[interaction_id];
-    runtime.emit("answer_submitted", interaction_id, 1, { pairs });
+    if (!runtime.emit("answer_submitted", interaction_id, 1, { pairs })) return;
     const correct = assessment?.kind === "matching"
       && Object.entries(assessment.correct_pairs).every(([leftId, rightId]) => pairs[leftId] === rightId);
     const explanation = assessment?.kind === "matching" ? assessment.explanation : "该题需要进一步验证。";
@@ -62,6 +62,7 @@ export function MatchingTask({
       </div>
       {!result && <button type="button" className="primary-button" disabled={Object.keys(pairs).length !== left.length} onClick={submit}>提交配对</button>}
       {result && <InlineFeedback tone={result.correct ? "correct" : "incorrect"} title={result.correct ? "配对正确" : "有些配对需要调整"} body={result.explanation} />}
+      <LearningEventError interactionId={interaction_id} />
     </section>
   );
 }

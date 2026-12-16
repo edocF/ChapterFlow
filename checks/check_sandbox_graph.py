@@ -24,7 +24,7 @@ class GraphChecks(unittest.IsolatedAsyncioTestCase):
         manager = manager or OfflineSandboxManager(self.workspace)
         provider = ScriptedProvider(responses)
         agent = AgentLoop(provider, self.workspace, checkpointer=saver or InMemorySaver(), sandbox=manager, **kwargs)
-        agent.context.build_model_messages = lambda history: [SystemMessage(content='test prefix'),*history]
+        agent.context.build_model_messages = lambda history, **kwargs: [SystemMessage(content='test prefix'),*history]
         return agent,provider,manager
 
     async def test_pure_chat_and_limit_do_not_allocate_sandbox(self):

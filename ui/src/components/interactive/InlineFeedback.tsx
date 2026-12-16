@@ -1,4 +1,5 @@
 import { AlertCircle, CheckCircle2, Clock3, Info } from "lucide-react";
+import { RichText } from "../content/RichText";
 
 const icons = {
   correct: CheckCircle2,
@@ -20,7 +21,7 @@ export function InlineFeedback({
   return (
     <div className={`inline-feedback inline-feedback--${tone}`} role="status" aria-live="polite">
       <Icon size={18} aria-hidden="true" />
-      <div><strong>{title}</strong><p>{body}</p></div>
+      <div><strong>{title}</strong><RichText content={body} /></div>
     </div>
   );
 }

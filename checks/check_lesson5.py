@@ -6,7 +6,6 @@ from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from pydantic import ValidationError
 
 from chapterflow.agent.loop import AgentLoop, cancel_tool_call
 from chapterflow.config.schema import CheckpointConfig
@@ -43,15 +42,12 @@ class TeacherChecks(unittest.IsolatedAsyncioTestCase):
         agent = AgentLoop(provider, self.workspace, checkpointer=saver or InMemorySaver())
         # Test double for the learner-owned context method. It deliberately does
         # not implement the environment-insertion exercise.
-        agent.context.build_model_messages = lambda history: [SystemMessage(content="test prefix"), *history]
+        agent.context.build_model_messages = lambda history, **kwargs: [SystemMessage(content="test prefix"), *history]
         return agent, provider
 
-    def test_config_validates_without_revealing_dsn(self):
-        config = CheckpointConfig(postgres_dsn="postgresql://postgres:example@127.0.0.1:5432/mydb")
-        self.assertNotIn("example", repr(config))
-        with self.assertRaises(ValidationError) as error:
-            CheckpointConfig(postgres_dsn="mysql://secret-value")
-        self.assertNotIn("secret-value", str(error.exception))
+    def test_config_uses_local_checkpoint_path(self):
+        config = CheckpointConfig(sqlite_path=self.workspace / "checkpoints.sqlite")
+        self.assertEqual(config.sqlite_path, self.workspace / "checkpoints.sqlite")
 
     async def test_incremental_turns_isolation_and_counter_reset(self):
         agent, provider = self.make_agent()

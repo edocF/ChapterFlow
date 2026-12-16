@@ -1,17 +1,12 @@
 import pytest
-from pydantic import ValidationError
 
 from chapterflow.config import Settings
 
 
-def test_settings_reports_missing_product_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_allows_local_client_without_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
-    with pytest.raises(ValidationError) as exc_info:
-        Settings(_env_file=None)
-
-    missing_fields = {error["loc"][0] for error in exc_info.value.errors()}
-    assert missing_fields == {"database_url"}
+    assert Settings(_env_file=None).database_url is None
 
 
 def test_settings_accepts_injected_local_development_configuration() -> None:

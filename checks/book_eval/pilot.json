@@ -1,0 +1,348 @@
+[
+  {
+    "id": "green-data-science",
+    "stratum": "version",
+    "domain": "环境可持续的数据科学",
+    "input": {
+      "title": "深入学习如何设计环境友好的数据科学系统",
+      "goal": "我做过机器学习和数据管道，但不懂怎么衡量它们的环境影响。想系统理解数据处理、训练、推理和硬件如何产生环境成本，再学会在模型效果、运行成本与环境影响之间做设计取舍。"
+    },
+    "reference": {
+      "sources": [
+        "https://sci.greensoftware.foundation/",
+        "https://digital.defra.gov.uk/digital-sustainability/measure/rate-of-emissions"
+      ],
+      "points": [
+        "软件碳强度的比较需要一致的系统边界和功能单位",
+        "在 SCI 框架下运行排放可由耗电量和对应电力碳强度估算",
+        "硬件隐含排放与运行排放不同，SCI 允许按资源和时间分摊前者",
+        "降低单次推理的碳强度不保证总排放降低，请求量会影响总量",
+        "碳排放指标不能直接衡量耗水等其他环境影响"
+      ],
+      "transfer": {
+        "scenario": "两个分类系统准确率接近，一个频繁训练、推理便宜，另一个训练少、推理耗能高。面对不同请求量和电力组合，怎样比较？",
+        "success_criteria": [
+          "定义功能单位、硬件及训练和推理边界",
+          "说明需采集的数据、请求量和电力变化如何改写结论",
+          "提出改进并指出模型质量和环境指标须如何复核"
+        ]
+      }
+    }
+  },
+  {
+    "id": "climate-systems",
+    "stratum": "version",
+    "domain": "气候科学",
+    "input": {
+      "title": "系统学习气候变化的科学基础",
+      "goal": "我有高中理科基础，想弄懂从温室气体排放到全球变暖与地方影响的因果链，能读懂 IPCC 第六次评估里的情景和不确定性。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.ipcc.ch/report/ar6/syr/summary-for-policymakers/",
+        "https://www.ipcc.ch/report/ar6/wg1/chapter/technical-summary/"
+      ],
+      "points": [
+        "人类温室气体排放是近期全球变暖的主要原因",
+        "累计净二氧化碳排放与其所致全球变暖近似成正比",
+        "排放情景是带假设的条件路径，而非对单一未来的预报",
+        "达到净零二氧化碳旨在限制额外变暖，不能保证局地影响立即消失",
+        "减缓主要处理排放和碳汇，适应主要处理影响与脆弱性"
+      ],
+      "transfer": {
+        "scenario": "两条不同远期排放情景的近期升温相近，但世纪末升温不同。",
+        "success_criteria": [
+          "说明近期与长期结果为何可以同时成立",
+          "写清情景假设、不确定性与地区影响"
+        ]
+      }
+    }
+  },
+  {
+    "id": "labor-economics",
+    "stratum": "version",
+    "domain": "劳动经济学",
+    "input": {
+      "title": "从零理解失业、就业与劳动市场",
+      "goal": "我能读新闻图表但没学过经济学。想系统理解劳动统计如何定义就业与失业、劳动力市场有哪些机制，以及不同指标为何经常给出看似矛盾的信号。以美国 BLS 口径做案例。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.bls.gov/cps/definitions.htm"
+      ],
+      "points": [
+        "劳动力包含就业者和失业者",
+        "常用官方失业率以劳动力为分母",
+        "一般的失业认定包含近期主动求职和可工作条件，临时裁员等待召回是一个例外",
+        "劳动力参与率的分母为相应的民用非机构人口",
+        "因认为没有工作而停止找工作的受挫者不计入常用官方失业率的失业人数"
+      ],
+      "transfer": {
+        "scenario": "某地失业率下降，就业人数却没有增加，同时参与率下滑。",
+        "success_criteria": [
+          "解释可能的人群流动和分母变化",
+          "说明还需哪些数据才能判断劳动市场是否改善"
+        ]
+      }
+    }
+  },
+  {
+    "id": "national-accounts",
+    "stratum": "version",
+    "domain": "宏观经济核算",
+    "input": {
+      "title": "从零理解 GDP 与宏观经济数据",
+      "goal": "我没有宏观经济学基础。想弄懂国民经济核算怎样把分散的生产、支出和收入变成 GDP，能区分真实产出增减和价格变化，理解 GDP 能够和不能够说明什么。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.bea.gov/resources/learning-center/what-to-know-gdp",
+        "https://www.bea.gov/sites/default/files/methodologies/nipa_primer.pdf"
+      ],
+      "points": [
+        "GDP 衡量一段时期内境内生产的最终产品和服务",
+        "产出法汇总增加值可以避免中间品重复计算",
+        "名义 GDP 用当期价格衡量，实际 GDP 调整价格变化",
+        "支出法扣除进口是为了剔除支出项中的国外生产",
+        "GDP 不直接衡量收入分配或整体福利"
+      ],
+      "transfer": {
+        "scenario": "某年名义 GDP 增长、实际 GDP 基本不变，同时进口商品销量上升。",
+        "success_criteria": [
+          "分别解释价格与国内产出的变化",
+          "说明扣除进口的原因及该组数据无法得出的结论"
+        ]
+      }
+    }
+  },
+  {
+    "id": "quant-finance",
+    "stratum": "synthesis",
+    "domain": "量化金融",
+    "input": {
+      "title": "从零学习量化金融",
+      "goal": "我懂一点 Python 和高中概率，没有金融背景。想建立量化金融的知识框架，从收益与风险学到策略、组合和回测，能判断一条回测结果的证据有多强。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/backtesting-and-simulation"
+      ],
+      "points": [
+        "多期简单收益通过增长因子连乘，不能一般地直接相加",
+        "收益的波动与峰值至谷底的回撤刻画不同风险",
+        "在决策时使用当时不可知的信息会引入前视偏差",
+        "只在当前仍存续的标的中回测可能引入幸存者偏差",
+        "交易成本和样本外检验会影响对回测结果的解读"
+      ],
+      "transfer": {
+        "scenario": "报告用当前指数成分回测过去十年，调参后展示最佳收益，未计交易成本。",
+        "success_criteria": [
+          "指出可能使结论偏乐观的数据和设计问题",
+          "设计按时间划分且含成本的复核，并解释要看哪些风险指标"
+        ]
+      }
+    }
+  },
+  {
+    "id": "causal-inference",
+    "stratum": "synthesis",
+    "domain": "社会科学研究方法",
+    "input": {
+      "title": "从零建立因果推断框架",
+      "goal": "我会描述统计和简单回归，但希望读政策和教育研究时能判断结论是否支持因果。我想从反事实、随机实验学到观察研究的假设和边界。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.hsph.harvard.edu/miguel-hernan/wp-content/uploads/sites/1268/2024/01/hernanrobins_WhatIf_2jan24.pdf"
+      ],
+      "points": [
+        "同一个体在同一条件下不能同时观察处理与未处理两个潜在结果",
+        "简单处理组与未处理组差异可能混入混杂",
+        "随机分配可在适当设计下建立基线可比性",
+        "观察研究的调整依赖可交换性等假设，回归本身无法排除未测混杂",
+        "没有可比的暴露和未暴露样本时，重叠不足限制效果估计"
+      ],
+      "transfer": {
+        "scenario": "自愿参加课后辅导的学生平均提分更高，研究只有上学期成绩和出勤数据。",
+        "success_criteria": [
+          "明确因果问题与可能的混杂",
+          "提出随机或观察研究的改进并说明仍需哪些假设"
+        ]
+      }
+    }
+  },
+  {
+    "id": "evidence-synthesis",
+    "stratum": "synthesis",
+    "domain": "循证研究",
+    "input": {
+      "title": "系统理解研究证据如何被综合",
+      "goal": "我能读论文摘要，但同一个问题的研究结果经常互相矛盾。我想系统学习问题设定、系统综述、荟萃分析和证据确定性，能判断合并结果何时值得信任。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-10",
+        "https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-14"
+      ],
+      "points": [
+        "系统综述有预先定义的问题与纳入标准，荟萃分析是可选的统计合并",
+        "研究之间可存在临床、方法或统计方面的异质性",
+        "随机效应模型不能消除研究异质性或偏倚",
+        "单项研究的偏倚可能降低综合证据的确定性",
+        "较窄的置信区间不能排除合并估计受系统偏倚影响"
+      ],
+      "transfer": {
+        "scenario": "五项研究衡量不同人群的阅读理解干预，合并结果区间很窄，但测量量表和偏倚风险差异明显。",
+        "success_criteria": [
+          "说明什么时候可以比较或合并结果",
+          "区分精确度与证据确定性并给出谨慎结论"
+        ]
+      }
+    }
+  },
+  {
+    "id": "power-systems",
+    "stratum": "synthesis",
+    "domain": "能源系统",
+    "input": {
+      "title": "深入理解可再生能源电力系统如何运行",
+      "goal": "我有高中物理基础，想理解电力系统为什么要求随时平衡，风光占比提高后储能、长距离输电与需求侧各起什么作用，以及如何比较不同方案。"
+    },
+    "reference": {
+      "sources": [
+        "https://www.eia.gov/energyexplained/electricity/energy-storage-for-electricity-generation.php",
+        "https://www.eia.gov/TodayinEnergy/detail.php?id=51798",
+        "https://www.nrel.gov/docs/fy24osti/85879.pdf"
+      ],
+      "points": [
+        "电力系统运行要求供给与需求保持实时平衡",
+        "功率和能量的单位不同，储能持续时间取决于可用能量与放电功率",
+        "储能转移可用电量并伴随损耗，不能凭空增加净发电量",
+        "年度发电量占比不能直接说明高峰时的供电充足性",
+        "储能、输电和需求响应解决的时间与空间约束各不相同"
+      ],
+      "transfer": {
+        "scenario": "某地太阳能年度发电量很高，但傍晚容易短缺，而且可能遇到连续数天低风低日照。",
+        "success_criteria": [
+          "分别解释傍晚和多日短缺需要比较的资源",
+          "用 MW、MWh 和持续时间说明两个储能方案的差异"
+        ]
+      }
+    }
+  },
+  {
+    "id": "exoplanets",
+    "stratum": "stable",
+    "domain": "天文学",
+    "input": {
+      "title": "从零理解我们如何发现系外行星",
+      "goal": "我懂基本力学，想学会从观测数据理解系外行星如何被发现和研究，能分清不同技术实际测到了什么、推断了什么，以及观测偏差怎样影响已知样本。"
+    },
+    "reference": {
+      "sources": [
+        "https://science.nasa.gov/exoplanets/how-we-find-and-characterize/"
+      ],
+      "points": [
+        "凌日法观测恒星周期性变暗，依赖合适的轨道朝向",
+        "简单情况下凌日深度近似为行星与恒星半径比的平方",
+        "径向速度法测量恒星谱线因视向速度变化产生的多普勒位移",
+        "轨道倾角未知时径向速度通常给出最低质量约束",
+        "同时获得质量与半径可推断平均密度，但不唯一决定内部构成"
+      ],
+      "transfer": {
+        "scenario": "一个候选体有周期性亮度下降，另一颗恒星只有周期性谱线位移。",
+        "success_criteria": [
+          "解释两组数据各支持哪些推断",
+          "说明怎样追加观测，并指出发现样本可能偏向哪些行星"
+        ]
+      }
+    }
+  },
+  {
+    "id": "population-evolution",
+    "stratum": "stable",
+    "domain": "进化生物学",
+    "input": {
+      "title": "系统学习种群是如何进化的",
+      "goal": "我学过高中遗传学，想把基因、种群与进化机制串起来，理解自然选择、遗传漂变和基因流如何产生相似或不同的观测结果。"
+    },
+    "reference": {
+      "sources": [
+        "https://openstax.org/books/biology-2e/pages/19-2-population-genetics",
+        "https://openstax.org/books/biology-2e/pages/19-1-population-evolution"
+      ],
+      "points": [
+        "种群层面的进化可表现为等位基因频率跨代变化",
+        "自然选择需要可遗传变异与生存或繁殖差异相关",
+        "遗传漂变来自随机抽样效应，小种群中通常更显著",
+        "基因流可在种群间转移等位基因",
+        "哈代–温伯格平衡是有假设的零模型，偏离不会独自识别机制"
+      ],
+      "transfer": {
+        "scenario": "孤立小岛上某个体色等位基因的频率快速变化，邻近岛屿没有出现同样变化。",
+        "success_criteria": [
+          "提出选择、漂变和迁入的可区分解释",
+          "说明不同解释需要的观察或对照"
+        ]
+      }
+    }
+  },
+  {
+    "id": "language-change",
+    "stratum": "stable",
+    "domain": "历史语言学",
+    "input": {
+      "title": "从零理解语言如何演变",
+      "goal": "我会两种语言但没学过语言学，想系统理解语音、词汇和语法怎样变化，以及研究者如何从现存语言推断亲缘关系。"
+    },
+    "reference": {
+      "sources": [
+        "https://ecampusontario.pressbooks.pub/essentialsoflinguistics2/chapter/14-8-reconstructing-the-past/",
+        "https://lx.berkeley.edu/sites/default/files/rankin_comparative_method.pdf"
+      ],
+      "points": [
+        "共同祖先形成的同源关系与词语借用不同",
+        "重复出现的规律音对应比孤立词形相似更有说服力",
+        "音变可能依赖语音环境",
+        "比较法可根据音对应提出原始形式的重建",
+        "重建形式是证据支持的假设，与有直接文献记录的形式应区别标记"
+      ],
+      "transfer": {
+        "scenario": "两种语言的一组基础词出现可重复的音对应，另有几个近期文化词几乎完全相同。",
+        "success_criteria": [
+          "区分支持继承与可能借用的证据",
+          "说明还需要哪些成组例子检验规律"
+        ]
+      }
+    }
+  },
+  {
+    "id": "memory",
+    "stratum": "stable",
+    "domain": "认知心理学",
+    "input": {
+      "title": "系统学习人类记忆如何工作",
+      "goal": "我好奇为什么刚学的时候觉得熟悉，隔几天却想不起来。想系统理解编码、保持、提取和不同记忆系统，并学会区分实验发现与日常推论。"
+    },
+    "reference": {
+      "sources": [
+        "https://openstax.org/books/psychology-2e/pages/8-1-how-memory-functions",
+        "https://openstax.org/books/psychology-2e/pages/8-summary"
+      ],
+      "points": [
+        "编码、保持与提取是可区分的过程",
+        "工作记忆包含对当前信息的短时保持和加工",
+        "自由回忆和再认依赖不同的任务要求与提示",
+        "记忆报告可以受到干扰与重建影响",
+        "一次提取失败不能单独证明信息已从长期记忆中消失"
+      ],
+      "transfer": {
+        "scenario": "学习者在选择题中认得概念，但不能自由回忆，也无法在新例子上使用。",
+        "success_criteria": [
+          "区分熟悉感、自由回忆和迁移表现",
+          "设计几种不同测验来比较可能的解释"
+        ]
+      }
+    }
+  }
+]

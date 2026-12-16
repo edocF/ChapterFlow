@@ -3,9 +3,9 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: {
+  server: { headers: { "Content-Security-Policy": "frame-src 'self'" }, proxy: {
     "/api": { target: "http://127.0.0.1:8000" },
-    "/turns": { target: "http://127.0.0.1:8000", changeOrigin: true,
+    "^/(turns|books)(/|$)": { target: "http://127.0.0.1:8000", changeOrigin: true,
       configure(proxy) {
         // ChapterFlow checks Origin against the upstream Host. Vite is the same-origin entry.
         proxy.on("proxyReq", (request, incoming) => {

@@ -23,7 +23,7 @@ class InteractionLearningEvent(BaseModel):
     occurred_at: datetime
     type: InteractionLearningEventType
     chapter_id: str = Field(min_length=1, max_length=128)
-    chapter_version: int = Field(ge=1)
+    chapter_version: int = Field(ge=1, le=2**63 - 1)
     interaction_id: str = Field(min_length=1, max_length=128)
     attempt: int = Field(ge=1)
     payload: dict[str, Any]
@@ -36,7 +36,7 @@ class ChapterLearningEvent(BaseModel):
     occurred_at: datetime
     type: ChapterLearningEventType
     chapter_id: str = Field(min_length=1, max_length=128)
-    chapter_version: int = Field(ge=1)
+    chapter_version: int = Field(ge=1, le=2**63 - 1)
     payload: dict[str, Any]
 
 

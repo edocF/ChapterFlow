@@ -10,10 +10,13 @@ type AppShellProps = {
   composer?: ReactNode;
   actions?: ReactNode;
   onHome?: () => void;
+  rightLabel?: string;
+  demo?: boolean;
 };
 
 type ShellControls = {
   openLeft: () => void;
+  closeLeft: () => void;
   openRight: () => void;
   closeRight: () => void;
 };
@@ -43,7 +46,7 @@ export function useShellControls() {
   return useContext(ShellContext);
 }
 
-export function AppShell({ title, left, main, right, composer, actions, onHome }: AppShellProps) {
+export function AppShell({ title, left, main, right, composer, actions, onHome, rightLabel = "陪读", demo = true }: AppShellProps) {
   const startsWide = () => typeof window === "undefined" || window.innerWidth >= 1280;
   const [leftOpen, setLeftOpen] = useState(startsWide);
   const [rightOpen, setRightOpen] = useState(startsWide);
@@ -90,6 +93,7 @@ export function AppShell({ title, left, main, right, composer, actions, onHome }
   }, [leftOpen, rightOpen]);
 
   const shell = useMemo<ShellControls>(() => ({
+    closeLeft: () => setLeftOpen(false),
     openLeft: () => {
       setLeftOpen(true);
       if (window.innerWidth < 1280) setRightOpen(false);
@@ -177,7 +181,7 @@ export function AppShell({ title, left, main, right, composer, actions, onHome }
             {onHome && (
               <button type="button" className="text-button header-tool" onClick={onHome}>书架</button>
             )}
-            <span className="demo-badge">演示模式</span>
+            {demo && <span className="demo-badge">演示模式</span>}
             <span className="header-separator" aria-hidden="true" />
             <span className="task-title" title={title}>{title}</span>
           </div>
@@ -231,7 +235,7 @@ export function AppShell({ title, left, main, right, composer, actions, onHome }
               id="companion-edge"
               type="button"
               className="rail-edge"
-              aria-label={rightOpen ? "收起陪读" : "展开陪读"}
+              aria-label={rightOpen ? `收起${rightLabel}` : `展开${rightLabel}`}
               aria-expanded={rightOpen}
               aria-controls="companion-rail"
               onClick={toggleRight}
@@ -250,7 +254,7 @@ export function AppShell({ title, left, main, right, composer, actions, onHome }
               />
             )}
             {rightOpen && (
-              <aside id="companion-rail" className="right-rail" aria-label="陪读">
+              <aside id="companion-rail" className="right-rail" aria-label={rightLabel}>
                 {compact && (
                   <button type="button" className="rail-back" onClick={() => { setRightOpen(false); document.getElementById("companion-edge")?.focus(); }}>
                     返回

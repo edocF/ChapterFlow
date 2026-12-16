@@ -1,6 +1,7 @@
-"""FastAPI 接口验收：注入本地假 Agent，不连接模型、Docker 或数据库。"""
+"""FastAPI 接口验收：注入本地假 Agent，存储使用临时 SQLite。"""
 import asyncio
 import json
+import tempfile
 import unittest
 
 import httpx
@@ -8,6 +9,7 @@ import httpx
 from chapterflow.api.app import create_app
 from chapterflow.api.event_stream import stream_events
 from chapterflow.api.schemas.turns import TurnView
+from chapterflow.config import Config
 from chapterflow.errors import UserFacingError
 from chapterflow.runtime.runner import AgentRuntime
 
@@ -43,7 +45,8 @@ class ApiChecks(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.agent=FakeAgent()
         self.runtime=AgentRuntime(self.agent)
-        self.app=create_app(runtime=self.runtime,max_retained_turns=2)
+        self.storage=tempfile.TemporaryDirectory()
+        self.app=create_app(runtime=self.runtime,max_retained_turns=2,config=Config(storage={"root": self.storage.name},_env_file=None))
         self.life=self.app.router.lifespan_context(self.app)
         await self.life.__aenter__()
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),base_url='http://127.0.0.1')
@@ -51,6 +54,7 @@ class ApiChecks(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
         await self.life.__aexit__(None,None,None)
+        self.storage.cleanup()
 
     async def start(self,message='hello',session='api:a',**kwargs):
         response=await self.client.post('/turns',json={'message':message,'session_key':session,**kwargs})

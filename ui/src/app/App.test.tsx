@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { App } from "./App";
+import { DemoApp as App } from "./DemoApp";
 
 describe("App", () => {
   it("renders the full chapter workspace and records interaction evidence", async () => {

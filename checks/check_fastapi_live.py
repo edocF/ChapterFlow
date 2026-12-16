@@ -1,4 +1,4 @@
-"""真实 gateway CLI、HTTP/SSE、PostgreSQL 和 Docker 验收；模型用脚本替身。"""
+"""真实 gateway CLI、HTTP/SSE、SQLite 和 Docker 验收；模型用脚本替身。"""
 import asyncio
 import os
 import shlex
@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from check_lesson4 import ScriptedProvider, call
 from chapterflow.agent.factory import make_agent
 from chapterflow.config.loader import load_config
-from chapterflow.session.checkpoint import open_checkpointer, require_postgres_dsn, run_async
+from chapterflow.session.checkpoint import open_checkpointer, run_async
 
 
 def server_worker(port, session):
@@ -45,7 +45,7 @@ def server_worker(port, session):
 
     async def cleanup():
         config=load_config()
-        async with open_checkpointer(require_postgres_dsn(config)) as saver:
+        async with open_checkpointer(config.checkpoint_path) as saver:
             agent=make_agent(config,None,saver)
             try:
                 await agent.reset_sandbox(session)
@@ -56,7 +56,7 @@ def server_worker(port, session):
     try:
         with patch.object(api_module,'create_app',app_factory), patch.object(uvicorn,'Server',server_factory), \
              patch('chapterflow.agent.factory.make_provider',return_value=provider), \
-             patch('chapterflow.agent.context.ContextBuilder.build_model_messages',lambda self,history:[SystemMessage(content='API live check'),*history]), \
+             patch('chapterflow.agent.context.ContextBuilder.build_model_messages',lambda self,history,**kwargs:[SystemMessage(content='API live check'),*history]), \
              patch('chapterflow.tracing.init_langfuse'),patch('chapterflow.tracing.flush_langfuse'):
             commands.app(args=['gateway','--port',str(port)])
     finally:
@@ -86,7 +86,7 @@ async def exercise(base, session):
         print('PASS: actual gateway CLI and HTTP start; SSE disconnect leaves the task running')
 
         settings=load_config()
-        async with open_checkpointer(require_postgres_dsn(settings)) as saver:
+        async with open_checkpointer(settings.checkpoint_path) as saver:
             inspector=make_agent(settings,None,saver)
             binding=None
             try:
@@ -130,7 +130,7 @@ async def exercise(base, session):
                 probe=f"from pathlib import Path; p=Path('/proc/{pid}/stat');print(p.exists() and p.read_text().split()[2]!='Z')"
                 result=await inspector.sandbox.run(config,['python','-I','-c',probe])
                 assert ''.join(item.text for item in result.logs.stdout).strip()=='False'
-                print('PASS: real PostgreSQL cancellation receipt and remote process termination')
+                print('PASS: real SQLite cancellation receipt and remote process termination')
 
                 next_turn=await client.post('/turns',json={'session_key':session,'message':'continue'})
                 assert next_turn.status_code==202,next_turn.text

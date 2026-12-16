@@ -1,0 +1,1320 @@
+{
+  "$defs": {
+    "assessment": {
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "allow_retry": {
+                "type": "boolean"
+              },
+              "correct_option_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "explanation": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "choice",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "correct_option_ids",
+              "explanation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "allow_retry": {
+                "type": "boolean"
+              },
+              "correct_item_ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "explanation": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "ordering",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "correct_item_ids",
+              "explanation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "allow_retry": {
+                "type": "boolean"
+              },
+              "correct_pairs": {
+                "additionalProperties": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "explanation": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "matching",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "correct_pairs",
+              "explanation"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "book": {
+      "additionalProperties": false,
+      "properties": {
+        "chapters": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "chapters"
+      ],
+      "type": "object"
+    },
+    "chapter": {
+      "additionalProperties": false,
+      "properties": {
+        "estimated_minutes": {
+          "maximum": 90,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "handoff": {
+          "additionalProperties": {},
+          "properties": {
+            "next_focus": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "summary": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary",
+            "next_focus"
+          ],
+          "type": "object"
+        },
+        "learning_goal": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "root": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "chapter-package-v1",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "additionalProperties": {},
+            "properties": {
+              "source_id": {
+                "type": "string"
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "url": {
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "title",
+        "learning_goal",
+        "estimated_minutes",
+        "sources",
+        "handoff",
+        "root"
+      ],
+      "type": "object"
+    },
+    "component": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ChapterRoot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ChapterRoot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Section"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Section"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Stack"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Stack"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Columns"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Columns"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Divider"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Divider"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RichText"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_RichText"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Concept"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Concept"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Example"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Example"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Callout"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Callout"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Quote"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Quote"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Image"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Image"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CodeBlock"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_CodeBlock"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InteractiveDemo"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_InteractiveDemo"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Formula"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Formula"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SourceList"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_SourceList"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ChoiceQuestion"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ChoiceQuestion"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ShortAnswer"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ShortAnswer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OrderingTask"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_OrderingTask"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MatchingTask"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_MatchingTask"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Hint"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_Hint"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InlineFeedback"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_InlineFeedback"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SynthesisTask"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_SynthesisTask"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ConfidenceCheck"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ConfidenceCheck"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ChapterFeedback"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ChapterFeedback"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "children": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "props": {
+          "additionalProperties": {},
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "type": {
+          "enum": [
+            "Callout",
+            "ChapterFeedback",
+            "ChapterRoot",
+            "ChoiceQuestion",
+            "CodeBlock",
+            "Columns",
+            "Concept",
+            "ConfidenceCheck",
+            "Divider",
+            "Example",
+            "Formula",
+            "Hint",
+            "Image",
+            "InlineFeedback",
+            "InteractiveDemo",
+            "MatchingTask",
+            "OrderingTask",
+            "Quote",
+            "RichText",
+            "Section",
+            "ShortAnswer",
+            "SourceList",
+            "Stack",
+            "SynthesisTask"
+          ],
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "props"
+      ],
+      "type": "object"
+    },
+    "props_Callout": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "enum": [
+            "note",
+            "tip",
+            "warning",
+            "misconception"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "tone",
+        "body"
+      ],
+      "type": "object"
+    },
+    "props_ChapterFeedback": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prompt": {
+          "default": "这一章的学习体验怎么样？",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interaction_id"
+      ],
+      "type": "object"
+    },
+    "props_ChapterRoot": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "props_ChoiceQuestion": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "label": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": "object"
+          },
+          "minItems": 2,
+          "type": "array"
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "selection": {
+          "enum": [
+            "single",
+            "multiple"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "selection",
+        "options",
+        "interaction_id"
+      ],
+      "type": "object"
+    },
+    "props_CodeBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "props_Columns": {
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "default": "equal",
+          "enum": [
+            "equal",
+            "content_aside"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "props_Concept": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
+    "props_ConfidenceCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prompt": {
+          "default": "你对当前理解有多大把握？",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interaction_id"
+      ],
+      "type": "object"
+    },
+    "props_Divider": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "props_Example": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "default": "example",
+          "enum": [
+            "example",
+            "counterexample",
+            "application"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
+    "props_Formula": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "latex": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "latex"
+      ],
+      "type": "object"
+    },
+    "props_Hint": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "label": {
+          "default": "查看提示",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interaction_id",
+        "content"
+      ],
+      "type": "object"
+    },
+    "props_Image": {
+      "additionalProperties": false,
+      "properties": {
+        "alt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "aspect": {
+          "default": "wide",
+          "enum": [
+            "wide",
+            "standard",
+            "square",
+            "portrait"
+          ],
+          "type": "string"
+        },
+        "attribution": {
+          "type": "string"
+        },
+        "caption": {
+          "type": "string"
+        },
+        "src": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "src",
+        "alt"
+      ],
+      "type": "object"
+    },
+    "props_InlineFeedback": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tone": {
+          "enum": [
+            "correct",
+            "incorrect",
+            "pending",
+            "neutral"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "tone",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
+    "props_InteractiveDemo": {
+      "additionalProperties": false,
+      "properties": {
+        "css": {
+          "maxLength": 16000,
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 600,
+          "type": "string"
+        },
+        "height": {
+          "default": 360,
+          "maximum": 900,
+          "minimum": 200,
+          "type": "integer"
+        },
+        "html": {
+          "maxLength": 32000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "javascript": {
+          "maxLength": 32000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "html"
+      ],
+      "type": "object"
+    },
+    "props_MatchingTask": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "left": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "label": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": "object"
+          },
+          "minItems": 2,
+          "type": "array"
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "right": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "label": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": "object"
+          },
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "prompt",
+        "interaction_id",
+        "left",
+        "right"
+      ],
+      "type": "object"
+    },
+    "props_OrderingTask": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "label": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": "object"
+          },
+          "minItems": 2,
+          "type": "array"
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "interaction_id",
+        "items"
+      ],
+      "type": "object"
+    },
+    "props_Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "cite": {
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "props_RichText": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    },
+    "props_Section": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "props_ShortAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "min_length": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "interaction_id"
+      ],
+      "type": "object"
+    },
+    "props_SourceList": {
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "url": {
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "default": "资料来源",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "type": "object"
+    },
+    "props_Stack": {
+      "additionalProperties": false,
+      "properties": {
+        "gap": {
+          "default": "medium",
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "props_SynthesisTask": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "prompt",
+        "interaction_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://chapterflow.local/contracts/chapter-source-v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-protected-assessment-props": [
+    "answer",
+    "correctAnswer",
+    "correctOptionIds",
+    "correct_order",
+    "correct_pairs",
+    "expectedAnswer",
+    "rubric"
+  ]
+}

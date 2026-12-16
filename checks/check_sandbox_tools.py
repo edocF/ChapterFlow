@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from chapterflow.agent.context import ContextBuilder
-from chapterflow.agent.tools.context import ReadContextTool
 from chapterflow.agent.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from chapterflow.agent.tools.shell import ExecTool
 from chapterflow.agent.tools.web import WebFetchTool
@@ -69,20 +68,14 @@ class ToolChecks(unittest.IsolatedAsyncioTestCase):
         self.assertIn('truncated', result)
         self.assertLessEqual(len(result), 300)
 
-    async def test_context_is_readonly_whitelist_and_prompt_locations_match(self):
+    async def test_prompt_locations_use_sandbox_file_tools(self):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp)
             skill = workspace/'skills'/'example'; skill.mkdir(parents=True)
             (skill/'SKILL.md').write_text('---\nname: example\ndescription: Example skill\n---\n技能正文',encoding='utf-8')
-            (workspace/'private.txt').write_text('must-not-read',encoding='utf-8')
-            tool = ReadContextTool(workspace=workspace)
-            result = await tool.ainvoke({'path':'context://skills/example/SKILL.md'})
-            self.assertIn('技能正文', result)
-            for path in ('context://skills/example/../../private.txt', str(workspace/'private.txt'), 'context://memory/../private.txt'):
-                self.assertTrue((await tool.ainvoke({'path':path})).startswith('Error'))
             prompt = ContextBuilder(workspace).build_system_prompt()
-            self.assertIn('context://skills/example/SKILL.md', prompt)
-            self.assertIn('read_context', prompt)
+            self.assertIn('/skills/example/SKILL.md', prompt)
+            self.assertNotIn('read_context', prompt)
             self.assertIn('<workspace>/workspace</workspace>', ContextBuilder(workspace).build_environment_context())
 
     async def test_web_parser_keeps_html_json_and_output_budget(self):
@@ -107,15 +100,15 @@ class ToolChecks(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(agent.tools.has('web_search'))
             for name in ('exec','read_file','write_file','edit_file','list_dir','web_fetch'):
                 self.assertIs(agent.tools.get(name).manager,manager)
-            self.assertTrue(agent.tools.has('read_context'))
+            self.assertFalse(agent.tools.has('read_context'))
 
     def test_old_remote_prompt_falls_back_when_tool_contract_is_missing(self):
         from chapterflow.prompts import load_prompt
         remote=SimpleNamespace(prompt='Use read_file on host memory',version=9)
         with patch('chapterflow.prompts.get_langfuse_client',return_value=Mock()),patch('chapterflow.prompts._fetch',return_value=remote):
-            prompt=load_prompt('memory-instructions',required_variables=('context_read_tool',))
+            prompt=load_prompt('memory-instructions',required_variables=('sandbox_memory_dir',))
         self.assertIsNone(prompt.version)
-        self.assertIn('{{context_read_tool}}',prompt.template)
+        self.assertIn('{{sandbox_memory_dir}}',prompt.template)
 
 
 if __name__ == '__main__':

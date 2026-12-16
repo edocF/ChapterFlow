@@ -1,16 +1,17 @@
 import { z } from "zod";
 import type { ChapterRenderSpec } from "./catalog";
+import { assessmentSchema } from "./assessment-schema";
 
 const renderElementEnvelopeSchema = z.object({
   type: z.string().min(1),
   props: z.record(z.string(), z.unknown()),
   children: z.array(z.string()).default([]),
-}).passthrough();
+}).strict();
 
 const renderSpecEnvelopeSchema = z.object({
   root: z.string().min(1),
   elements: z.record(z.string(), renderElementEnvelopeSchema),
-}).passthrough();
+}).strict();
 
 const sourceSchema = z.object({
   source_id: z.string().optional(),
@@ -26,7 +27,7 @@ export const chapterPackageSchema = z.object({
   learning_goal: z.string().min(1),
   estimated_minutes: z.number().int().min(1).max(90),
   render_spec: renderSpecEnvelopeSchema,
-  assessment: z.record(z.string(), z.unknown()),
+  assessment: assessmentSchema,
   sources: z.array(sourceSchema),
   handoff: z.object({
     summary: z.string().min(1),

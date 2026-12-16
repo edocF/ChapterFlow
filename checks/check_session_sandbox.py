@@ -62,6 +62,9 @@ class FakeGateway:
     async def verify(self, client):
         pass
 
+    async def verify_mounts(self, client, volumes):
+        pass
+
     async def info(self, sandbox_id):
         return await self.clients[sandbox_id].get_info()
 

@@ -19,7 +19,9 @@ dependencies = [
     "langchain>=1.0.0",
     "langchain-openai>=1.0.0",
     "langgraph>=1.2.0,<2",
-    "langgraph-checkpoint-postgres>=3.2.1,<4",
+    "langgraph-checkpoint-sqlite>=3,<4",
+    "aiosqlite>=0.20,<1",
+    "PyYAML>=6,<7",
     "langfuse>=3.0.0",
     "alembic>=1.16,<2",
     "fastapi>=0.118,<1",
@@ -48,6 +50,7 @@ chapterflow = "chapterflow.cli.commands:app"
 
 [tool.setuptools.package-data]
 chapterflow = ["prompts/*.md", "skills/**/*.md", "skills/**/*.sh", "cli/*.html"]
+"chapterflow.livingbook" = ["chapter-package.schema.json", "chapter-source.schema.json"]
 
 [tool.pytest.ini_options]
 addopts = "-p no:cacheprovider --import-mode=importlib"

@@ -32,14 +32,14 @@ def format_read(content: str, path: str, offset: int = 1, limit: int | None = No
 
 
 class ReadFileInput(BaseModel):
-    path: str = Field(description="Text file path inside /workspace in the session sandbox.")
+    path: str = Field(description="Sandbox text file under /workspace, /skills or /memory.")
     offset: int = Field(default=1, ge=1, description="1-based starting line.")
     limit: int | None = Field(default=None, ge=1, description="Maximum lines; defaults to 2000.")
 
 
 class ReadFileTool(SandboxTool):
     name: str = "read_file"
-    description: str = "Read a sandbox task file under /workspace, with line numbers and pagination. For skill/memory references use read_context."
+    description: str = "Read a sandbox text file with line numbers and pagination. Task files: /workspace; read-only skills: /skills; read-only memory: /memory."
     args_schema: ArgsSchema | None = ReadFileInput
 
     async def _arun(
@@ -61,7 +61,7 @@ class WriteFileInput(BaseModel):
 
 class WriteFileTool(SandboxTool):
     name: str = "write_file"
-    description: str = "Create or overwrite a task file inside the session sandbox's /workspace."
+    description: str = "Create or overwrite a task file under /workspace. No prior read required. Replaces the entire file; use edit_file for partial changes."
     args_schema: ArgsSchema | None = WriteFileInput
 
     async def _arun(self, path: str, content: str, *, config: RunnableConfig) -> str:
@@ -107,7 +107,7 @@ class EditFileTool(SandboxTool):
 
 
 class ListDirInput(BaseModel):
-    path: str = Field(description="Directory under /workspace.")
+    path: str = Field(description="Sandbox directory under /workspace, /skills or /memory.")
 
 
 class ListDirTool(SandboxTool):

@@ -1,4 +1,6 @@
 import type { CompanionReply } from "./agent-conversations";
+import { HttpError, request } from "./http";
+import { getTurn, listTurns, watchTurn, type Turn } from "./turn-client";
 
 type Input = {
   taskId: string;
@@ -24,7 +26,6 @@ type SavedTurn = {
   sessionKey: string; turnId: string; messageId: string; text: string; history: RestoredMessage[];
   previousTurnId?: string; rejected?: boolean; status?: Turn["status"];
 };
-type Turn = { turn_id: string; session_key?: string; status: "running" | "completed" | "failed" | "cancelled"; result: string | null };
 type Control = { stopped: boolean };
 const active = new Map<string, () => void>();
 const pending = new Map<string, Promise<CompanionReply>>();
@@ -45,23 +46,11 @@ function save(key: string, turn: SavedTurn) {
   catch { volatile.set(key, turn); }
 }
 
-class HttpError extends Error {
-  constructor(public status: number) { super(`ChapterFlow HTTP ${status}`); }
-}
-
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000), ...init });
-  if (!response.ok) throw new HttpError(response.status);
-  return response.json() as Promise<T>;
-}
-
-const getTurn = (id: string) => request<Turn>(`/turns/${encodeURIComponent(id)}`);
-
 async function inspectSaved(saved: SavedTurn): Promise<Turn | null> {
   if (saved.turnId) return getTurn(saved.turnId);
   if (saved.rejected) return null;
   // A lost POST response is ambiguous. Reconcile against upstream's retained turns.
-  const turns = await request<Turn[]>("/turns");
+  const turns = await listTurns();
   const previous = turns.findIndex((turn) => turn.turn_id === saved.previousTurnId);
   return turns.slice(previous + 1).filter((turn) => turn.session_key === saved.sessionKey).at(-1) ?? null;
 }
@@ -78,38 +67,9 @@ function history(saved: SavedTurn, text: string, interrupted = false): RestoredM
   }].slice(-100);
 }
 
-/** EventSource reconnects with Last-Event-ID; only the native result is final. */
 function subscribe(saved: SavedTurn, progress: (text: string) => void,
   finish: (turn: Turn) => void, lost: () => void): () => void {
-  const source = new EventSource(`/turns/${encodeURIComponent(saved.turnId)}/events`);
-  let seen = -1;
-  let checking = false;
-  let closed = false;
-  const close = () => { closed = true; source.close(); };
-  const check = async () => {
-    if (checking || closed) return;
-    checking = true;
-    try {
-      const turn = await getTurn(saved.turnId);
-      if (!closed && turn.status !== "running") { close(); finish(turn); }
-    } catch (error) {
-      if (!closed && (source.readyState === 2 || error instanceof HttpError && error.status === 404)) {
-        close(); lost();
-      }
-    } finally { checking = false; }
-  };
-  source.addEventListener("message", (event) => {
-    try {
-      const data = JSON.parse(event.data) as { text?: string; seq?: number };
-      if (typeof data.seq !== "number" || data.seq <= seen || closed) return;
-      seen = data.seq;
-      if (typeof data.text === "string") progress(data.text);
-    } catch { close(); lost(); }
-  });
-  source.addEventListener("turn_finished", () => { void check(); });
-  source.addEventListener("stream_gap", () => { void check(); });
-  source.onerror = () => { void check(); };
-  return close;
+  return watchTurn(saved.turnId, { progress, finish, lost });
 }
 
 export function stopLiveCompanion(taskId: string, chapterId: string) {

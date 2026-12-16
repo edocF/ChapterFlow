@@ -47,7 +47,7 @@ class SubagentChecks(unittest.IsolatedAsyncioTestCase):
 
     def parent(self, provider):
         agent = AgentLoop(provider, self.workspace, checkpointer=InMemorySaver(), sandbox=self.manager)
-        agent.context.build_model_messages = lambda history: [SystemMessage(content='parent instructions'), *history]
+        agent.context.build_model_messages = lambda history, **kwargs: [SystemMessage(content='parent instructions'), *history]
         runtime = AgentRuntime(agent)
         self.addAsyncCleanup(runtime.close)
         return agent, runtime

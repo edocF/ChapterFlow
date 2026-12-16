@@ -10,9 +10,12 @@ type ChapterRendererProps = {
   assessment: AssessmentMap;
   onEvent: (event: LearningEventDraft) => void;
   bridge?: string;
+  chapterNumber?: number;
+  draftScope?: string;
+  onStorageError?: () => void;
 };
 
-export function ChapterRenderer({ chapter, assessment, onEvent, bridge }: ChapterRendererProps) {
+export function ChapterRenderer({ chapter, assessment, onEvent, bridge, chapterNumber, draftScope, onStorageError }: ChapterRendererProps) {
   const parsed = parseChapterPackage(chapter);
   if (!parsed.ok) {
     return (
@@ -27,7 +30,7 @@ export function ChapterRenderer({ chapter, assessment, onEvent, bridge }: Chapte
     <article className="chapter-document">
       <header className="chapter-header">
         <div className="chapter-meta">
-          <span>CHAPTER {parsed.chapter.chapter_id.replace(/\D/g, "").padStart(2, "0")}</span>
+          <span>CHAPTER {String(chapterNumber ?? parsed.chapter.chapter_id.replace(/\D/g, "")).padStart(2, "0")}</span>
           <span>{parsed.chapter.estimated_minutes} 分钟</span>
         </div>
         <h1>{parsed.chapter.title}</h1>
@@ -44,6 +47,8 @@ export function ChapterRenderer({ chapter, assessment, onEvent, bridge }: Chapte
                 chapterVersion={parsed.chapter.version}
                 assessment={assessment}
                 onEvent={onEvent}
+                draftScope={draftScope}
+                onStorageError={onStorageError}
               >
                 <Renderer spec={parsed.renderSpec as Spec} registry={chapterRegistry} />
               </LearningRuntimeProvider>

@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useState } from "react";
 import { AskCompanionButton } from "../reading/AskCompanionButton";
-import { useLearningRuntime } from "../../chapter/LearningRuntime";
+import { LearningEventError, useLearningRuntime } from "../../chapter/LearningRuntime";
 import { interactionAnchorId } from "../../reading/anchors";
 import { InlineFeedback } from "./InlineFeedback";
 
@@ -24,7 +24,7 @@ export function OrderingTask({ prompt, interaction_id, items }: { prompt: string
   const submit = () => {
     const assessment = runtime.assessment[interaction_id];
     const order = ordered.map((item) => item.id);
-    runtime.emit("answer_submitted", interaction_id, 1, { order });
+    if (!runtime.emit("answer_submitted", interaction_id, 1, { order })) return;
     const correct = assessment?.kind === "ordering"
       && assessment.correct_item_ids.every((id, index) => order[index] === id);
     const explanation = assessment?.kind === "ordering" ? assessment.explanation : "该题需要进一步验证。";
@@ -53,6 +53,7 @@ export function OrderingTask({ prompt, interaction_id, items }: { prompt: string
       </ol>
       {!result && <button type="button" className="primary-button" onClick={submit}>提交顺序</button>}
       {result && <InlineFeedback tone={result.correct ? "correct" : "incorrect"} title={result.correct ? "顺序正确" : "顺序还需要调整"} body={result.explanation} />}
+      <LearningEventError interactionId={interaction_id} />
     </section>
   );
 }

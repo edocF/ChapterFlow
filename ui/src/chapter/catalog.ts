@@ -68,6 +68,14 @@ export const componentSchemas = {
     language: z.string().optional(),
     title: z.string().optional(),
   }).strict(),
+  InteractiveDemo: z.object({
+    title: z.string().min(1).max(120),
+    description: z.string().max(600).optional(),
+    html: z.string().min(1).max(32000),
+    css: z.string().max(16000).optional(),
+    javascript: z.string().max(32000).optional(),
+    height: z.number().int().min(200).max(900).default(360),
+  }).strict(),
   Formula: z.object({
     latex: z.string().min(1),
     label: z.string().optional(),
@@ -179,6 +187,10 @@ export const chapterCatalog = defineCatalog(schema, {
     CodeBlock: {
       props: componentSchemas.CodeBlock,
       description: "Read-only source code. Never executes.",
+    },
+    InteractiveDemo: {
+      props: componentSchemas.InteractiveDemo,
+      description: "Agent-authored HTML/CSS/JavaScript experiment, manually started in an isolated iframe. No external resources or host API bridge. Use existing question components for recorded answers.",
     },
     Formula: {
       props: componentSchemas.Formula,

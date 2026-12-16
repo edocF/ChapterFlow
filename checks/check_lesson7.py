@@ -10,7 +10,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -165,7 +165,7 @@ class GraphRuntimeChecks(unittest.IsolatedAsyncioTestCase):
     def make(self,provider):
         manager=OfflineSandboxManager(self.workspace)
         agent=AgentLoop(provider,self.workspace,checkpointer=InMemorySaver(),sandbox=manager)
-        agent.context.build_model_messages=lambda history:[SystemMessage(content='test prefix'),*history]
+        agent.context.build_model_messages=lambda history, **kwargs:[SystemMessage(content='test prefix'),*history]
         self.addAsyncCleanup(agent.close)
         runtime=AgentRuntime(agent)
         self.addAsyncCleanup(runtime.close)
@@ -262,13 +262,14 @@ class GraphRuntimeChecks(unittest.IsolatedAsyncioTestCase):
             'sandbox':binding,
             'messages':[AIMessage(content='',tool_calls=[call('exec',{'command':'pending'},'pending')])],
         },as_node='prepare_sandbox')
+        manager._clients.clear()  # A restored process has no cached SDK connection.
         entered=asyncio.Event()
         async def reconnect(*args):
             entered.set()
             await asyncio.Event().wait()
         manager.prepare=reconnect
         turn=runtime.start(None,'a',resume=True)
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=5)
         await runtime.cancel(turn.id)
         self.assertEqual(turn.status,'cancelled')
         state=await agent.inspect_state('a')
@@ -406,9 +407,9 @@ def cli_worker():
         async def close(self): pass
     @asynccontextmanager
     async def saver(dsn): yield InMemorySaver()
-    with patch('chapterflow.config.loader.load_config',return_value=Config(checkpoint={'postgres_dsn':'postgresql://unused/checks'})), \
+    with patch('chapterflow.config.loader.load_config',return_value=Config()), \
          patch.object(commands,'_make_provider',return_value=object()), \
-         patch.object(commands,'_make_agent_loop',return_value=ConsoleAgent()), \
+         patch.object(commands,'_make_livingbook_loop',new=AsyncMock(return_value=ConsoleAgent())), \
          patch('chapterflow.session.checkpoint.open_checkpointer',saver), \
          patch('chapterflow.tracing.init_langfuse'),patch('chapterflow.tracing.flush_langfuse'):
         commands.app(args=['agent','-s','console-check'])

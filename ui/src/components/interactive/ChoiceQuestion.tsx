@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AskCompanionButton } from "../reading/AskCompanionButton";
-import { useLearningRuntime } from "../../chapter/LearningRuntime";
+import { LearningEventError, useLearningRuntime } from "../../chapter/LearningRuntime";
 import { interactionAnchorId } from "../../reading/anchors";
 import { InlineFeedback } from "./InlineFeedback";
 
@@ -45,7 +45,7 @@ export function ChoiceQuestion({ prompt, selection, options, interaction_id }: C
     if (selected.length === 0) return;
     const assessment = runtime.assessment[interaction_id];
     const hintUsed = runtime.wasHintUsed(interaction_id);
-    runtime.emit("answer_submitted", interaction_id, attempt, { selected, hint_used: hintUsed });
+    if (!runtime.emit("answer_submitted", interaction_id, attempt, { selected, hint_used: hintUsed })) return;
 
     if (!assessment || assessment.kind !== "choice") {
       setResult({ correct: false, explanation: "该题暂时无法自动评分，需要进一步验证。", allowRetry: false });
@@ -103,6 +103,7 @@ export function ChoiceQuestion({ prompt, selection, options, interaction_id }: C
           {!result.correct && result.allowRetry && <button type="button" className="secondary-button" onClick={retry}>再试一次</button>}
         </>
       )}
+      <LearningEventError interactionId={interaction_id} />
     </section>
   );
 }

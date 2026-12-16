@@ -6,7 +6,10 @@ import json
 import os
 import re
 import shutil
+from functools import lru_cache
 from pathlib import Path
+
+from loguru import logger
 
 from chapterflow.prompts import load_prompt
 
@@ -71,7 +74,11 @@ class SkillsLoader:
                         )
 
         if filter_unavailable:
-            return [s for s in skills if self._check_requirements(self._get_skill_meta(s["name"]))]
+            return [
+                skill for skill in skills
+                if (entry := self._catalog_metadata(Path(skill["path"]))) is not None
+                and not self._missing_requirements(entry[1])
+            ]
         return skills
 
     def load_skill(self, name: str) -> str | None:
@@ -113,6 +120,8 @@ class SkillsLoader:
         used = 0
         for s in skills:
             entry = self._render_catalog_entry(s)
+            if not entry:
+                continue
             if used + len(entry) > max_chars:
                 omitted.append(_escape_xml(s["name"]))
                 continue
@@ -135,9 +144,8 @@ class SkillsLoader:
             return ""
 
         parts = [
-            load_prompt("skills-instructions", required_variables=("context_read_tool",)).compile(
-                workspace_skills="context://skills",
-                context_read_tool="read_context",
+            load_prompt("skills-instructions", required_variables=("sandbox_skills_dir",)).compile(
+                sandbox_skills_dir="/skills",
             )
         ]
         parts.append(f"## Skill catalog\n\n{catalog}")
@@ -145,9 +153,13 @@ class SkillsLoader:
 
     def _render_catalog_entry(self, skill: dict[str, str]) -> str:
         name = skill["name"]
-        skill_meta = self._get_skill_meta(name)
-        available = self._check_requirements(skill_meta)
-        desc = self._get_skill_description(name)
+        entry = self._catalog_metadata(Path(skill["path"]))
+        if entry is None:
+            return ""
+        metadata, requires = entry
+        missing = self._missing_requirements(requires)
+        available = not missing
+        desc = metadata.get("description") or name
         if len(desc) > SKILL_DESCRIPTION_MAX_CHARS:
             desc = desc[:SKILL_DESCRIPTION_MAX_CHARS] + "..."
 
@@ -155,12 +167,10 @@ class SkillsLoader:
             f'  <skill available="{str(available).lower()}">',
             f"    <name>{_escape_xml(name)}</name>",
             f"    <description>{_escape_xml(desc)}</description>",
-            f"    <location>context://skills/{_escape_xml(name)}/SKILL.md</location>",
+            f"    <location>/skills/{_escape_xml(name)}/SKILL.md</location>",
         ]
-        if not available:
-            missing = self._get_missing_requirements(skill_meta)
-            if missing:
-                lines.append(f"    <requires>{_escape_xml(missing)}</requires>")
+        if missing:
+            lines.append(f"    <requires>{_escape_xml(missing)}</requires>")
         lines.append("  </skill>")
         return "\n".join(lines)
 
@@ -170,58 +180,51 @@ class SkillsLoader:
 
     def get_skill_metadata(self, name: str) -> dict | None:
         """Parse YAML-like frontmatter between --- lines into a flat dict."""
-        content = self.load_skill(name)
-        if not content:
+        path = self._find_skill_file(name)
+        entry = self._catalog_metadata(path) if path else None
+        return dict(entry[0]) if entry and entry[0] else None
+
+    @staticmethod
+    def _catalog_metadata(path: Path):
+        try:
+            stat = path.stat()
+            return _read_metadata(path, stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        except OSError as exc:
+            logger.warning("Cannot read skill {}: {}", path, exc)
             return None
 
+    @staticmethod
+    def _missing_requirements(requires: dict) -> str:
+        missing = [f"CLI: {b}" for b in requires.get("bins", []) if not shutil.which(b)]
+        missing.extend(f"ENV: {env}" for env in requires.get("env", []) if not os.environ.get(env))
+        return ", ".join(missing)
+
+
+@lru_cache(maxsize=256)
+def _read_metadata(path: Path, mtime_ns: int, size: int, inode: int):
+    """Cache parsed file data only. Environment and PATH are checked on every use."""
+    try:
+        content = path.read_text(encoding="utf-8")
+        metadata: dict[str, str] = {}
         if content.startswith("---"):
             match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
             if match:
-                metadata: dict[str, str] = {}
                 for line in match.group(1).split("\n"):
                     if ":" in line:
                         key, value = line.split(":", 1)
                         metadata[key.strip()] = value.strip().strip("\"'")
-                return metadata
+        data = json.loads(metadata.get("metadata") or "{}")
+        nanobot = data.get("nanobot", {}) if isinstance(data, dict) else None
+        requires = nanobot.get("requires", {}) if isinstance(nanobot, dict) else None
+        if not isinstance(requires, dict):
+            raise ValueError("expected metadata.nanobot.requires to be an object")
+        for key in ("bins", "env"):
+            values = requires.get(key, [])
+            if not isinstance(values, list) or not all(
+                isinstance(v, str) and v.strip() and "\x00" not in v for v in values
+            ):
+                raise ValueError(f"expected requires.{key} to be a list of names")
+        return metadata, requires
+    except (ValueError, RecursionError) as exc:
+        logger.warning("Skipping invalid skill {}: {}", path, exc)
         return None
-
-    def _parse_nanobot_metadata(self, raw: str) -> dict:
-        """Parse the JSON blob stored in frontmatter `metadata:` field."""
-        try:
-            data = json.loads(raw)
-            return data.get("nanobot", {}) if isinstance(data, dict) else {}
-        except (json.JSONDecodeError, TypeError):
-            return {}
-
-    def _check_requirements(self, skill_meta: dict) -> bool:
-        """True if required bins exist on PATH and env vars are set."""
-        requires = skill_meta.get("requires", {})
-        for b in requires.get("bins", []):
-            if not shutil.which(b):
-                return False
-        for env in requires.get("env", []):
-            if not os.environ.get(env):
-                return False
-        return True
-
-    def _get_missing_requirements(self, skill_meta: dict) -> str:
-        """Human-readable missing bins/env for the summary."""
-        missing = []
-        requires = skill_meta.get("requires", {})
-        for b in requires.get("bins", []):
-            if not shutil.which(b):
-                missing.append(f"CLI: {b}")
-        for env in requires.get("env", []):
-            if not os.environ.get(env):
-                missing.append(f"ENV: {env}")
-        return ", ".join(missing)
-
-    def _get_skill_description(self, name: str) -> str:
-        meta = self.get_skill_metadata(name)
-        if meta and meta.get("description"):
-            return meta["description"]
-        return name
-
-    def _get_skill_meta(self, name: str) -> dict:
-        meta = self.get_skill_metadata(name) or {}
-        return self._parse_nanobot_metadata(meta.get("metadata", ""))

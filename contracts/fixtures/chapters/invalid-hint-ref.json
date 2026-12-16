@@ -1,0 +1,143 @@
+{
+  "schema_version": "chapter-package-v1",
+  "chapter_id": "chapter-001",
+  "version": 1,
+  "title": "理解事件循环",
+  "learning_goal": "解释任务如何交替执行",
+  "estimated_minutes": 5,
+  "render_spec": {
+    "root": "root",
+    "elements": {
+      "root": {
+        "type": "ChapterRoot",
+        "props": {},
+        "children": [
+          "intro",
+          "choice",
+          "order",
+          "match",
+          "short",
+          "hint"
+        ]
+      },
+      "intro": {
+        "type": "RichText",
+        "props": {
+          "content": "从等待网络响应开始。"
+        },
+        "children": []
+      },
+      "choice": {
+        "type": "ChoiceQuestion",
+        "props": {
+          "prompt": "哪种情况会等待？",
+          "selection": "single",
+          "options": [
+            {
+              "id": "a",
+              "label": "网络请求"
+            },
+            {
+              "id": "b",
+              "label": "加法"
+            }
+          ],
+          "interaction_id": "q1"
+        },
+        "children": []
+      },
+      "order": {
+        "type": "OrderingTask",
+        "props": {
+          "prompt": "排列顺序",
+          "items": [
+            {
+              "id": "a",
+              "label": "开始"
+            },
+            {
+              "id": "b",
+              "label": "结束"
+            }
+          ],
+          "interaction_id": "q2"
+        },
+        "children": []
+      },
+      "match": {
+        "type": "MatchingTask",
+        "props": {
+          "prompt": "建立对应",
+          "left": [
+            {
+              "id": "a",
+              "label": "开始"
+            },
+            {
+              "id": "b",
+              "label": "结束"
+            }
+          ],
+          "right": [
+            {
+              "id": "x",
+              "label": "start"
+            },
+            {
+              "id": "y",
+              "label": "end"
+            }
+          ],
+          "interaction_id": "q3"
+        },
+        "children": []
+      },
+      "short": {
+        "type": "ShortAnswer",
+        "props": {
+          "prompt": "解释自己的理解",
+          "interaction_id": "q4"
+        },
+        "children": []
+      },
+      "hint": {
+        "type": "Hint",
+        "props": {
+          "content": "想想网络请求",
+          "interaction_id": "missing"
+        },
+        "children": []
+      }
+    }
+  },
+  "assessment": {
+    "q1": {
+      "kind": "choice",
+      "correct_option_ids": [
+        "a"
+      ],
+      "explanation": "网络请求会等待。"
+    },
+    "q2": {
+      "kind": "ordering",
+      "correct_item_ids": [
+        "a",
+        "b"
+      ],
+      "explanation": "先开始后结束。"
+    },
+    "q3": {
+      "kind": "matching",
+      "correct_pairs": {
+        "a": "x",
+        "b": "y"
+      },
+      "explanation": "按含义对应。"
+    }
+  },
+  "sources": [],
+  "handoff": {
+    "summary": "建立调度直觉",
+    "next_focus": "理解 await"
+  }
+}

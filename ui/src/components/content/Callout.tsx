@@ -1,4 +1,5 @@
 import { AlertTriangle, CircleHelp, Info, Lightbulb } from "lucide-react";
+import { RichText } from "./RichText";
 
 const icons = {
   note: Info,
@@ -23,7 +24,7 @@ export function Callout({ tone, title, body }: { tone: CalloutTone; title?: stri
       <Icon size={17} aria-hidden="true" />
       <div>
         <h3>{title ?? fallbackTitles[tone]}</h3>
-        <p>{body}</p>
+        <RichText content={body} />
       </div>
     </aside>
   );

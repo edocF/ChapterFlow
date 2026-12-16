@@ -38,6 +38,8 @@ class LLMProvider(ABC):
         max_tokens: int = 4096,
         temperature: float = 0.7,
         config: RunnableConfig | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AIMessage:
         """
         Send a chat completion request.

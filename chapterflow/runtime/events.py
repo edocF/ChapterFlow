@@ -1,7 +1,8 @@
 """界面进度通道；不会进入模型上下文或 checkpoint。"""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
 EventKind = Literal[
@@ -11,9 +12,15 @@ EventKind = Literal[
     "sandbox_preparing",
     "tool_started",
     "tool_finished",
+    "todo/write",
+    "research_step",
     "turn_finished",
+    "user_input_requested",
+    "book_validating",
+    "book_saving",
+    "book_saved",
 ]
-TurnStatus = Literal["running", "completed", "cancelled", "failed"]
+TurnStatus = Literal["running", "completed", "cancelled", "failed", "waiting"]
 
 
 @dataclass(frozen=True)
@@ -25,7 +32,15 @@ class AgentEvent:
     text: str = ""
     tool_name: str = ""
     tool_call_id: str = ""
+    parent_call_id: str = ""
+    stage: str = ""
+    actor: str = ""
     status: TurnStatus | None = None
+    question: dict | None = None
+    detail: str = ""
+    success: bool | None = None
+    todos: list[dict[str, str]] | None = None
+    occurred_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 ProgressCallback = Callable[..., None]

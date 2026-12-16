@@ -1,3 +1,5 @@
+import { RichText } from "./RichText";
+
 const labels = {
   example: "例子",
   counterexample: "反例",
@@ -17,7 +19,7 @@ export function Example({
     <article className={`example-block example-block--${kind}`}>
       <span className="block-kicker">{labels[kind]}</span>
       <h3>{title}</h3>
-      <p>{body}</p>
+      <RichText content={body} />
     </article>
   );
 }

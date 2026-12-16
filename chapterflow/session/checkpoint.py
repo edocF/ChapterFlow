@@ -1,22 +1,13 @@
-"""PostgreSQL checkpoint 资源管理：初始化表、打开连接，以及兼容 Windows 的异步入口。"""
+"""本地 SQLite checkpoint 生命周期与异步入口。"""
 
 import asyncio
 import sys
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-from chapterflow.config.schema import Config
-
-
-def require_postgres_dsn(config: Config) -> str:
-    """读取必需的连接配置，错误消息不包含凭据。"""
-    dsn = config.checkpoint.postgres_dsn.get_secret_value()
-    if not dsn:
-        raise ValueError("请设置 CHAPTERFLOW_CHECKPOINT__POSTGRES_DSN，再运行 checkpoint-setup。")
-    return dsn
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 
 def _windows_loop() -> asyncio.AbstractEventLoop:
@@ -37,13 +28,16 @@ def run_async[T](coro: Coroutine[Any, Any, T]) -> T:
 
 
 @asynccontextmanager
-async def open_checkpointer(dsn: str) -> AsyncIterator[AsyncPostgresSaver]:
+async def open_checkpointer(path: Path) -> AsyncIterator[AsyncSqliteSaver]:
     """在同一个 async with 中创建、使用并关闭 saver。"""
-    async with AsyncPostgresSaver.from_conn_string(dsn) as checkpointer:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(path)) as checkpointer:
+        await checkpointer.setup()
         yield checkpointer
 
 
-async def setup_checkpoints(dsn: str) -> None:
+async def setup_checkpoints(path: Path) -> None:
     """创建或迁移框架表，不调用模型。"""
-    async with open_checkpointer(dsn) as checkpointer:
-        await checkpointer.setup()
+    async with open_checkpointer(path):
+        pass
