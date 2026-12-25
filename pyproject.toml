@@ -9,8 +9,6 @@ description = "ChapterFlow adaptive learning client"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "typer>=0.9.0",
-    "rich>=13.0.0",
     "loguru>=0.7.0",
     "pydantic>=2.0.0",
     "readability-lxml>=0.8.0",
@@ -45,11 +43,8 @@ dev = [
 where = ["."]
 include = ["chapterflow*"]
 
-[project.scripts]
-chapterflow = "chapterflow.cli.commands:app"
-
 [tool.setuptools.package-data]
-chapterflow = ["prompts/*.md", "skills/**/*.md", "skills/**/*.sh", "cli/*.html"]
+chapterflow = ["prompts/*.md", "skills/**/*.md", "skills/**/*.sh"]
 "chapterflow.livingbook" = ["chapter-package.schema.json", "chapter-source.schema.json"]
 
 [tool.pytest.ini_options]

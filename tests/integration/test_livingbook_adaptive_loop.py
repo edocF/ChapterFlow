@@ -84,7 +84,7 @@ async def test_cancel_append_preserves_partial_source_and_saved_book(tmp_path):
             assert (tmp_path / "books" / BOOK / "work/chapters/02/chapter.json").is_file()
             saved = await store.get_book_catalog(BOOK)
             assert saved["book_revision"] == 1 and saved["chapters"] == [first]
-            assert len((await store.list_learning_events(BOOK))["events"]) == 1
+            assert (await store.list_learning_events(BOOK))["events"] == []
             assert not (await client.get(URL + "/execution")).json()["pending"]
 
 
@@ -131,15 +131,14 @@ async def create_first(root, *, with_research=False):
                 state = await agent.inspect_state(SESSION)
                 assert any(m.content == original for m in state.values["messages"])
             first = (await client.get(URL)).json()["chapters"][0]
-            assert (await client.post(URL + "/events", json=batch(event(first, payload={"selected": ["b"]})))).status_code == 200
             return first
 
 
 async def append_body(client, first):
-    query = {"chapter_id": first["chapter_id"], "chapter_version": first["version"]}
-    view = (await client.get(URL + "/learning-feedback", params=query)).json()
-    return {"message": "参考反馈新增一章", "required_output": "book", "chapter_action": "append_one",
-            "expected_book_revision": view["book_revision"], "learning_feedback": {**query, "through_seq": view["through_seq"]}}
+    catalog = (await client.get(URL)).json()
+    assert catalog["chapters"][-1]["chapter_id"] == first["chapter_id"]
+    return {"message": "沿用第一章案例新增一章", "required_output": "book", "chapter_action": "append_one",
+            "expected_book_revision": catalog["book_revision"]}
 
 
 @pytest.mark.asyncio
@@ -228,7 +227,7 @@ async def test_web_preview_survives_checkpoint_reopen_without_rewriting_files(tm
 
 
 @pytest.mark.asyncio
-async def test_feedback_to_second_chapter_survives_question_and_rejects_stale_duplicate(tmp_path):
+async def test_continuation_to_second_chapter_survives_question_and_rejects_stale_duplicate(tmp_path):
     first = await create_first(tmp_path, with_research=True)
     cfg = config(tmp_path)
     store = LibraryStore(cfg.library_path)
@@ -250,11 +249,11 @@ nodes:
         assert all("写第一章" not in text for text in texts)
         assert not any(call["args"].get("path", "").startswith("/workspace/work/chapters/01/")
                        for message in messages if isinstance(message, AIMessage) for call in message.tool_calls)
-        attached, = [text for text in texts if "<learning_feedback " in text]
-        assert goal in attached and "参考反馈新增一章" in attached
+        attached, = [text for text in texts if "<continuation_context " in text]
+        assert goal in attached and "沿用第一章案例新增一章" in attached
         assert "研究无关的网络协议" not in attached
         assert "任务交替" in attached and "理解基本调度" in attached and "并发" in attached
-        assert '"event_count":1' in attached and '"evaluation":"incorrect"' in attached
+        assert "learning_feedback" not in attached and "evaluation" not in attached
         return messages
 
     async with open_checkpointer(cfg.checkpoint_path) as saver:
@@ -297,7 +296,7 @@ nodes:
             messages = continuation_input(kwargs)
             assert any("ONLY_ON_DEMAND" in str(m.content) and getattr(m, "tool_call_id", None) == "read-prior" for m in messages)
             second = chapter_sources("02", "对比两个任务如何交替")
-            second["/workspace/notes/await.md"] = "此前第 1 章第 1 版作答提示对等待时的任务交替还有疑问，加入对比例子。"
+            second["/workspace/notes/await.md"] = "沿用第 1 章的等待示例，加入任务交替的对比。"
             return write_sources(second)
 
         provider = Provider([retrieve_research, read_research, author, AIMessage(content="第二章补上了任务交替对比。")])

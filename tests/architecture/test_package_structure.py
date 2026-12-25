@@ -15,6 +15,7 @@ from chapterflow.domain.roadmaps import Roadmap
 PROJECT_DIR = Path(__file__).parents[2]
 SOURCE_DIR = PROJECT_DIR / "chapterflow"
 LEGACY_MODULES = {
+    "chapterflow.cli",
     "chapterflow.contracts",
     "chapterflow.learning_model",
     "chapterflow.persistence",

@@ -43,8 +43,7 @@ export function errorText(error: unknown): string {
   if (code === "answer_conflict") return "这个问题已保存了另一份回答，请核对状态。";
   if (code === "question_closed") return "这个问题已结束或不再属于当前任务，请核对状态。";
   if (code === "invalid_answers") return "请完整回答本组问题后再提交。";
-  if (code === "feedback_unsynced") return "学习记录尚未同步，请同步成功后再提交。";
-  if (code === "feedback_source_changed" || code === "version_conflict") return "书本或章节版本已变化，请核对最新目录后再试。";
+  if (code === "version_conflict") return "书本或章节版本已变化，请核对最新目录后再试。";
   if (code === "working_copy_changed") return "书稿与已保存的章节不一致。请先通过对话检查并处理现有书稿，再生成下一章。";
   if (code === "revision_conflict") return "目标已发生变化，请刷新后重新编辑。";
   if (code === "workspace_unavailable") return "书稿暂时不可用，已保存的章节仍可阅读。";

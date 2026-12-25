@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -6,17 +6,10 @@ import { book, bookId, chapter, chapterSummary, FakeEvents, messagePage, respons
 
 afterEach(() => { vi.unstubAllGlobals(); FakeEvents.instances = []; window.history.replaceState(null, "", "/"); });
 
-it("generates autonomously in chat, reads a formal chapter, retries the same answer batch and restores without POST", async () => {
-  let generated = false, running = false, lostAck = true;
-  const events: unknown[] = [];
+it("generates autonomously in chat, reads a formal chapter, hides legacy choices, and restores without POST", async () => {
+  let generated = false, running = false;
   const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/turns") && init?.method === "POST") { running = true; return response(turn(), 202); }
-    if (url.endsWith("/events") && init?.method === "POST") {
-      const batch = JSON.parse(init.body as string);
-      if (lostAck) { events.push(...batch.events); lostAck = false; throw new TypeError("ack lost"); }
-      return response({ input_id: batch.input_id, accepted_event_ids: batch.events.map((item: { event_id: string }) => item.event_id), inserted_count: 0, replayed: true });
-    }
-    if (url.includes("/events?")) return response({ events: events.map((item, index) => ({ ...(item as object), seq: index + 1, received_at: "2026-12-03T00:00:00Z" })), next_after: events.length });
     if (url.endsWith("/messages")) return response(generated ? { messages: [{ message_id: "answer", role: "assistant", content: "书已生成。" }], next_before: null } : messagePage);
     if (url.endsWith("/execution")) return response({ turn: running ? turn() : null, pending: false, can_resume: false });
     if (url.includes("/chapters/")) return response(chapter);
@@ -45,18 +38,9 @@ it("generates autonomously in chat, reads a formal chapter, retries the same ans
   });
   expect(await screen.findByRole("heading", { name: chapter.title, level: 1 })).toBeInTheDocument();
   expect(screen.getByText("CHAPTER 01")).toBeInTheDocument();
-  const question = screen.getByRole("region", { name: "哪种情况会等待？" });
-  await user.click(within(question).getByRole("radio", { name: "网络请求" }));
-  await user.click(within(question).getByRole("button", { name: "提交答案" }));
-  expect(await screen.findByText(/尚未同步到书库/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "重试同步" }));
-  await screen.findByText("作答和反馈已同步");
-  const batches = fetcher.mock.calls.filter((call) => call[0].endsWith("/events") && call[1]?.method === "POST").map((call) => JSON.parse(call[1]!.body as string));
-  expect(batches).toHaveLength(2); expect(batches[0]).toEqual(batches[1]);
-  expect(batches[0].events[0]).toMatchObject({ chapter_id: chapter.chapter_id, chapter_version: 1, type: "answer_submitted" });
-  expect(events).toHaveLength(1);
-  await user.click(screen.getByRole("button", { name: "学习记录" }));
-  expect(await screen.findByRole("heading", { name: "已保存的学习记录" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "哪种情况会等待？" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "学习记录" })).not.toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([url]) => url.includes("/events") || url.includes("/learning-feedback"))).toBe(false);
   page.unmount(); fetcher.mockClear();
   render(<App />);
   await screen.findByRole("heading", { name: chapter.title, level: 1 });

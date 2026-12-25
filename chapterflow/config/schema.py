@@ -48,15 +48,8 @@ class ToolFoldingConfig(BaseModel):
         return self
 
 
-class TodoReminderConfig(BaseModel):
-    enabled: bool = False
-    interval_steps: int = Field(default=64, ge=1, le=2**53 - 1)
-    max_reminder_chars: int = Field(default=16_384, ge=702, le=2**53 - 1)
-
-
 class TodoConfig(BaseModel):
     allow_parallel_in_progress: bool
-    reminder: TodoReminderConfig = Field(default_factory=TodoReminderConfig)
 
 
 class AgentDefaults(BaseModel):
@@ -144,25 +137,11 @@ class ExecToolConfig(BaseModel):
     max_output_chars: int = Field(default=10_000, ge=256, le=100_000)
 
 
-class ResearchConfig(BaseModel):
-    """DeepSearch Agent configuration."""
-
-    planner_model: str | None = None
-    report_model: str | None = None
-    worker_model: str | None = None
-    max_iterations: int = Field(default=4, ge=1, le=12)
-    max_concurrent_units: int = Field(default=3, ge=1, le=8)
-    max_researcher_iterations: int = Field(default=5, ge=1, le=12)
-    timeout_seconds: float = Field(default=240.0, gt=0, le=900)
-    worker_timeout_seconds: float = Field(default=90.0, gt=0, le=600)
-
-
 class ToolsConfig(BaseModel):
     """Tools configuration."""
 
     web: WebToolsConfig = Field(default_factory=WebToolsConfig)
     exec: ExecToolConfig = Field(default_factory=ExecToolConfig)
-    research: ResearchConfig = Field(default_factory=ResearchConfig)
 
 
 class LangfuseConfig(BaseModel):

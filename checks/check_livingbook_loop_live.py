@@ -10,8 +10,10 @@ import uuid
 from datetime import UTC, datetime
 
 from httpx import ASGITransport, AsyncClient
+from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.messages import AIMessage
 
-from chapterflow.agent.factory import make_provider
+from chapterflow.agent.factory import make_chat_model
 from chapterflow.api.app import create_app
 from chapterflow.config import load_config
 from chapterflow.livingbook.agent import make_livingbook_agent
@@ -23,32 +25,34 @@ from chapterflow.session.checkpoint import open_checkpointer, run_async
 from chapterflow.tracing import flush_langfuse, init_langfuse
 
 CASES = {
-    "A": ("too_hard", "我仍不明白一个任务等待时，其他任务怎么能继续。"),
-    "B": ("just_right", "基础部分理解了，希望进入并发控制，学习如何限制同时执行的任务数量。"),
-    "C": None,
+    "A": "请用同一个例子更具体地解释任务等待时的切换过程。",
+    "B": "请沿用例子推进到限制并发数量。",
+    "C": "",
 }
 GOAL = "我会写普通 Python 函数和循环。希望理解 async/await，并逐步学会限制并发请求数量。"
 
 
-class BudgetedProvider:
-    def __init__(self, provider, limit):
-        self.provider = provider
+class BudgetedModel(AsyncCallbackHandler):
+    def __init__(self, limit):
         self.limit = limit
         self.calls = 0
         self.prompt_versions = {}
 
-    def get_default_model(self):
-        return self.provider.get_default_model()
-
-    async def chat(self, **kwargs):
+    async def on_chat_model_start(self, serialized, messages, *, metadata=None, **kwargs):
         if self.calls >= self.limit:
             raise RuntimeError("Task 10 model request budget reached")
         self.calls += 1
-        metadata = (kwargs.get("config") or {}).get("metadata", {})
-        self.prompt_versions.update(metadata.get("prompt_versions", {}))
-        result = await self.provider.chat(**kwargs)
-        print(f"Model request {self.calls}: {result.response_metadata.get('finish_reason', 'unknown')}, {len(result.tool_calls)} tools", flush=True)
-        return result
+        if metadata:
+            self.prompt_versions.update(metadata.get("prompt_versions", {}))
+
+    async def on_llm_end(self, response, **kwargs):
+        if response.generations and response.generations[0]:
+            msg = getattr(response.generations[0][0], "message", None)
+            if isinstance(msg, AIMessage):
+                print(
+                    f"Model request {self.calls}: {msg.response_metadata.get('finish_reason', 'unknown')}, {len(msg.tool_calls)} tools",
+                    flush=True,
+                )
 
 
 def write_json(path, data):
@@ -70,34 +74,6 @@ async def finish_turn(client, runtime, url, body):
     if turn.status != "completed":
         raise RuntimeError(f"Turn status: {turn.status}. {turn.error or ''}")
     return turn.result
-
-
-def sample_answer(chapter, correct):
-    for component in chapter["render_spec"]["elements"].values():
-        if component["type"] != "ChoiceQuestion" or component["props"]["selection"] != "single":
-            continue
-        props = component["props"]
-        interaction = props["interaction_id"]
-        ids = chapter["assessment"][interaction]["correct_option_ids"]
-        wrong = next((option["id"] for option in props["options"] if option["id"] not in ids), None)
-        if len(ids) == 1 and wrong is not None:
-            return interaction, ids[0] if correct else wrong
-    raise RuntimeError("The first chapter needs a single-choice item with correct and incorrect alternatives")
-
-
-async def learning_events(client, url, chapter, case):
-    if CASES[case] is None:
-        return
-    difficulty, comment = CASES[case]
-    interaction, option = sample_answer(chapter, correct=case == "B")
-    common = {"occurred_at": datetime.now(UTC).isoformat(), "chapter_id": chapter["chapter_id"], "chapter_version": chapter["version"]}
-    events = [
-        {**common, "event_id": uuid.uuid4().hex, "type": "answer_submitted", "interaction_id": interaction,
-         "attempt": 1, "payload": {"selected": [option]}},
-        {**common, "event_id": uuid.uuid4().hex, "type": "chapter_feedback_submitted", "payload": {"difficulty": difficulty, "comment": comment}},
-    ]
-    receipt = await accepted(await client.post(url + "/events", json={"input_id": str(uuid.uuid4()), "events": events}))
-    assert receipt["inserted_count"] == 2
 
 
 async def first_delivery(client, runtime, store, root, sessions, seed):
@@ -144,8 +120,6 @@ async def run_cases(config, provider, root, cases, report, *, sandbox=None, seed
             async with app.router.lifespan_context(app), AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
                 source, snapshot, first_chapter, first_identity = await first_delivery(client, runtime, store, root, sessions, seed)
                 write_json(root / "first-chapter.json", first_chapter)
-                sample_answer(first_chapter, True)
-                assert any(c["type"] == "ShortAnswer" for c in first_chapter["render_spec"]["elements"].values())
                 report["first_chapter"] = first_identity
                 for case in cases:
                     if isinstance(provider, BudgetedProvider) and provider.calls >= provider.limit:
@@ -165,18 +139,13 @@ async def run_cases(config, provider, root, cases, report, *, sandbox=None, seed
                     chapter = await store.get_chapter(book_id, before["chapter_id"])
                     assert chapter is not None
                     url = "/books/" + book_id
-                    await learning_events(client, url, chapter, case)
-                    query = {"chapter_id": before["chapter_id"], "chapter_version": before["version"]}
-                    preview = await accepted(await client.get(url + "/learning-feedback", params=query))
-                    write_json(root / f"{case}-feedback.json", preview)
-                    report["cases"][case] = {"book_id": book_id, "events": preview["event_count"], "status": "running"}
+                    report["cases"][case] = {"book_id": book_id, "status": "running"}
                     try:
-                        result = await finish_turn(client, runtime, url, {"message": "请结合确实收到的第一章记录写下一章。保持第一章原样，只新增一章。"
+                        result = await finish_turn(client, runtime, url, {"message": CASES[case] + "沿用已发布的第一章，只新增一章。"
                             "新章约五分钟，包含一段带代码围栏的可运行标准库示例和一道能检查本章目标的练习。"
                             "第一章讨论了事件循环和 await 的让出机制，完整内容已有保存，先读索引和相关摘录即可。"
                             "请使用已有文件工具，尽量把可以独立写入的新组件放在同一批调用。先简述采用的依据，再交付书稿。",
-                            "chapter_action": "append_one", "required_output": "book", "expected_book_revision": 1,
-                            "learning_feedback": {**query, "through_seq": preview["through_seq"]}})
+                            "chapter_action": "append_one", "required_output": "book", "expected_book_revision": 1})
                         final = await store.get_book_catalog(book_id)
                         assert final and final["book_revision"] == 2 and len(final["chapters"]) == 2 and final["chapters"][0] == before
                         added = final["chapters"][1]
@@ -215,19 +184,20 @@ async def main(args):
     if seed is not None:
         report["first_chapter_run"] = seed.name
     start = time.monotonic()
-    provider = None
+    budget = None
     print(f"Artifacts: {root}", flush=True)
     try:
-        provider = BudgetedProvider(make_provider(config, max_retries=0), args.max_model_calls)
+        budget = BudgetedModel(args.max_model_calls)
+        chat_model = make_chat_model(config, max_retries=0).model_copy(update={"callbacks": [budget]})
         init_langfuse(config.langfuse)
         async with asyncio.timeout(args.timeout_seconds):
-            await run_cases(config, provider, root, CASES if args.case == "all" else [args.case], report, seed=seed)
+            await run_cases(config, chat_model, root, CASES if args.case == "all" else [args.case], report, seed=seed)
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {str(error)[:300]}" if isinstance(error, RuntimeError) else type(error).__name__
         print(f"Acceptance stopped: {report['error']}", flush=True)
     finally:
-        report.update(model_requests=provider.calls if provider else 0, elapsed_seconds=round(time.monotonic() - start, 1),
-                      prompt_versions=provider.prompt_versions if provider else {})
+        report.update(model_requests=budget.calls if budget else 0, elapsed_seconds=round(time.monotonic() - start, 1),
+                      prompt_versions=budget.prompt_versions if budget else {})
         write_json(root / "report.json", report)
         flush_langfuse()
     print(f"Saved branches: {sum(row['status'] == 'saved' for row in report['cases'].values())}/{len(report['cases'])}; quality review pending", flush=True)

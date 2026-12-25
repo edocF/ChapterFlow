@@ -57,7 +57,7 @@ async def test_wait_save_reopen_resume_without_model_on_save(tmp_path):
         assert result == {"request_id": request_id, "saved": True, "replayed": False}
         assert len(provider.calls) == 1
         info = await agent.user_input.inspect("book")
-        assert info.question is None and info.pending and info.snapshot.next == ("agent",)
+        assert info.question is None and info.pending and info.snapshot.next == (agent._model_entry_node,)
         assert await agent.user_input.save("book", request_id, ANSWERS) == {**result, "replayed": True}
         with pytest.raises(Exception, match="answer_conflict"):
             await agent.user_input.save("book", request_id, {"depth": {"answers": ["不同答案"]}})
@@ -68,7 +68,7 @@ async def test_wait_save_reopen_resume_without_model_on_save(tmp_path):
         state = await agent.inspect_state("book")
         receipt = next(m for m in state.values["messages"] if isinstance(m, ToolMessage))
         assert json.loads(receipt.content) == {"answers": ANSWERS}
-        assert receipt.tool_call_id == "ask-1" and state.values["iterations"] == 2
+        assert receipt.tool_call_id == "ask-1" and state.values["thread_model_call_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -110,32 +110,38 @@ async def test_answer_crash_recovery_stabilizes_without_model_or_reinject(tmp_pa
             return
         assert (await agent.user_input.save("book", rid, ANSWERS))["replayed"]
         assert len(provider.calls) == 0
-        assert (await agent.inspect_state("book")).next == ("agent",)
+        assert (await agent.inspect_state("book")).next == (agent._model_entry_node,)
         assert await agent.resume_direct("book") == "完成"
         assert len(provider.calls) == 1
 
 
 @pytest.mark.asyncio
 async def test_required_book_wait_does_not_complete_and_retains_delivery_budget(tmp_path):
-    from tests.integration.test_book_completion import make
-    agent, store, sandbox, provider = await make(tmp_path, provider=Provider([ask(), AIMessage(content="完成")]))
-    # HTTP capability is explicitly enabled; CLI factory remains unchanged.
-    from chapterflow.agent.tools.ask_user import AskUserTool
-    from chapterflow.agent.user_input import UserInput
-    agent.user_input = UserInput(agent)
-    agent.tools.register(AskUserTool())
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from chapterflow.config.schema import Config
+    from chapterflow.livingbook.agent import make_livingbook_agent
+    from chapterflow.livingbook.database import LibraryStore
+
+    config = Config(storage={"root": str(tmp_path)}, agents={"defaults": {
+        "workspace": str(tmp_path / "harness"), "max_tool_iterations": 8}}, _env_file=None)
+    store = LibraryStore(config.library_path)
+    await store.setup()
+    sandbox = CompletionSandbox()
+    provider = Provider([ask(), AIMessage(content="完成")])
+    agent = make_livingbook_agent(config, provider, InMemorySaver(), store, sandbox=sandbox, user_input=True)
     runtime = AgentRuntime(agent)
     turn = runtime.start("生成", sandbox.session, required_output="book")
     await turn.wait()
     assert turn.status == "waiting"
     info = await agent.user_input.inspect(sandbox.session)
-    assert info.snapshot.values["required_output"] == "book" and info.snapshot.values["iterations"] == 1
+    assert info.snapshot.values["required_output"] == "book" and info.snapshot.values["thread_model_call_count"] == 1
     assert await store.get_book_catalog("1" * 32) is None
     await agent.user_input.save(sandbox.session, info.question["request_id"], ANSWERS)
     resumed = runtime.start(None, sandbox.session, resume=True)
     await resumed.wait()
     assert resumed.status == "completed" and (await store.get_book_catalog("1" * 32))["book_revision"] == 1
-    assert (await agent.inspect_state(sandbox.session)).values["iterations"] == 2
+    assert (await agent.inspect_state(sandbox.session)).values["thread_model_call_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -145,8 +151,8 @@ async def test_uncollected_child_prevents_question_without_dropping_task(tmp_pat
     from langgraph.runtime import Runtime
     async with open_checkpointer(tmp_path / "c.sqlite") as saver:
         agent, _, _ = agent_at(tmp_path, saver)
-        runtime = Runtime(context=SimpleNamespace(subagents=SimpleNamespace(uncollected_ids=["child-1"])))
-        result = await agent._ask_user_node({"messages": [ask()]}, runtime, agent._run_config("book"))
+        runtime = Runtime(context=SimpleNamespace(subagents=SimpleNamespace(uncollected_ids=["child-1"]), session_key="book", user_input_enabled=True))
+        result = await agent._ask_user_mw.aafter_model({"messages": [ask()]}, runtime)
         assert "wait_subagent" in result["messages"][0].content
         assert not (await agent.user_input.inspect("book")).pending
 

@@ -89,7 +89,7 @@ async def test_process_exit_at_second_chapter_commit_boundary(tmp_path, point):
     before_resume = await store.get_book_catalog(BOOK)
     assert before_resume["book_revision"] == (2 if point == "after" else 1)
     assert len(before_resume["chapters"]) == before_resume["book_revision"]
-    assert len((await store.list_learning_events(BOOK))["events"]) == 1
+    assert (await store.list_learning_events(BOOK))["events"] == []
     if point == "after_files":
         assert (tmp_path / "books" / BOOK / "work/chapters/02/chapter.json").exists()
         assert not (tmp_path / "books" / BOOK / "work/chapters/02/assessment.json").exists()
@@ -98,7 +98,7 @@ async def test_process_exit_at_second_chapter_commit_boundary(tmp_path, point):
 
         async def resumed_author(kwargs):
             messages = kwargs["messages"]
-            assert sum('"event_count":1' in str(m.content) for m in messages) == 1
+            assert sum("<continuation_context " in str(m.content) for m in messages) == 1
             assert all(m.content != "写第一章" for m in messages)
             if point == "after_files":
                 call, = [c for m in messages if isinstance(m, AIMessage) for c in m.tool_calls

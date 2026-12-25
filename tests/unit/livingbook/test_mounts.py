@@ -10,6 +10,7 @@ from chapterflow.config.schema import SandboxConfig
 from chapterflow.livingbook.workspace import create_book
 from chapterflow.sandbox.gateway import OpenSandboxGateway
 from chapterflow.sandbox.manager import SandboxManager
+from tests.fakes.chat_model import FakeChatModel
 
 
 def test_only_current_book_public_directories_mounted(tmp_path):
@@ -45,19 +46,11 @@ async def test_gateway_passes_mounts_to_sdk(tmp_path):
         assert all(v.read_only for v in create.call_args.kwargs["volumes"][1:])
 
 
-class PureChat:
-    def get_default_model(self):
-        return "test"
-
-    async def chat(self, **kwargs):
-        return AIMessage(content="hello")
-
-
 @pytest.mark.asyncio
 async def test_pure_chat_with_old_sandbox_does_not_reconnect(tmp_path):
-    sandbox = SimpleNamespace(prepare=AsyncMock(side_effect=AssertionError("unexpected connection")))
-    loop = AgentLoop(PureChat(), tmp_path, sandbox=sandbox, checkpointer=InMemorySaver())
-    await loop.graph.aupdate_state(loop._run_config("test"), {"sandbox": {"id": "expired"}}, as_node="finish_limit")
+    sandbox = SimpleNamespace(prepare=AsyncMock(side_effect=AssertionError("unexpected connection")), close=AsyncMock())
+    loop = AgentLoop(FakeChatModel(replies=[AIMessage(content="hello")]), tmp_path, sandbox=sandbox, checkpointer=InMemorySaver())
+    await loop.graph.aupdate_state(loop._run_config("test"), {"sandbox": {"id": "expired"}}, as_node=loop._terminal_node)
     assert await loop.process_direct("hello", "test") == "hello"
     sandbox.prepare.assert_not_called()
 
@@ -125,19 +118,19 @@ async def test_expired_book_binding_reopens_same_workspace(tmp_path, cached):
 
         manager.gateway.connect.side_effect = [SandboxApiException(status_code=503), gone]
         manager.filesystem = AsyncMock(return_value={"content": "saved goal"})
-        provider = PureChat()
-        provider.chat = AsyncMock(side_effect=[
-            AIMessage(content="", tool_calls=[{"name": "read_file", "args": {"path": "/workspace/goal.md"}, "id": "r"}]),
+        chat_model = FakeChatModel(replies=[
+            AIMessage(content="", tool_calls=[{"name": "read_file", "args": {"path": "/workspace/goal.md"}, "id": "r", "type": "tool_call"}]),
             AIMessage(content="continued"),
         ])
-        agent = AgentLoop(provider, manager.workspace, sandbox=manager, checkpointer=InMemorySaver())
-        await agent.graph.aupdate_state(agent._run_config(session), {"sandbox": binding}, as_node="finish_limit")
+        agent = AgentLoop(chat_model, manager.workspace, sandbox=manager, checkpointer=InMemorySaver())
+        await agent.graph.aupdate_state(agent._run_config(session), {"sandbox": binding}, as_node=agent._terminal_node)
         with pytest.raises(SandboxUnavailable):
             await agent.process_direct("读取目标", session)
-        assert (await agent.inspect_state(session)).next == ("prepare_sandbox",)
+        assert (await agent.inspect_state(session)).next == ("tools",)
         assert await agent.resume_direct(session) == "continued"
         restored = (await agent.inspect_state(session)).values["sandbox"]
-        before, after = [call.kwargs["messages"] for call in provider.chat.await_args_list]
+        before = chat_model.calls[0]["messages"]
+        after = chat_model.calls[1]["messages"]
         assert after[:len(before)] == before
         assert after[-1].tool_call_id == "r" and "saved goal" in after[-1].content
         manager.filesystem.assert_awaited_once()

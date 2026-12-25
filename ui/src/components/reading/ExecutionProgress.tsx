@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   BookCheck,
   Check,
   ChevronDown,
@@ -12,8 +11,6 @@ import {
   Globe,
   Image,
   LoaderCircle,
-  Search,
-  Sparkles,
   Terminal,
   Wrench,
 } from "lucide-react";
@@ -33,11 +30,57 @@ const tools: Record<string, string> = {
   spawn_subagent: "启动子任务",
   wait_subagent: "等待子任务",
   ask_user: "准备向你提问",
+  write_todos: "更新计划",
   todo_write: "更新计划",
   read_folded_result: "查阅先前的工具结果",
-  deep_search: "深度研究",
+  read_blueprint: "读取全书蓝图",
+  update_blueprint: "更新全书蓝图",
+  inspect_local_render: "查看渲染截图",
+  inspect_render_image: "查看渲染截图",
   publish_book: "发布书本",
 };
+
+const stageNames: Record<string, string> = {
+  research: "阶段 1 · 资料调研",
+  architect: "阶段 2 · 教学设计",
+  author: "阶段 3A · 正文深编",
+  interactive: "阶段 3B · 互动制作",
+  review: "阶段 4 · 双审校门禁",
+};
+
+const researchTrackNames: Record<string, string> = {
+  primary_docs: "一手文档调研",
+  pedagogy: "教学讲法调研",
+  real_cases: "真实案例调研",
+  misconceptions: "常见误区调研",
+};
+
+function stageTitle(stage: string): string {
+  return stageNames[stage] ?? stage;
+}
+
+function actorLabel(actor: string, stage = ""): string {
+  if (!actor) return stage ? stageTitle(stage) : "处理中";
+  if (actor.startsWith("Researcher:")) {
+    const track = actor.slice("Researcher:".length);
+    return researchTrackNames[track] ?? `资料调研（${track}）`;
+  }
+  if (actor === "SupplementalResearcher") return "补充定向调研";
+  if (actor === "ResearchSynthesizer") return "整编调研简报";
+  if (actor === "PedagogicalArchitect") return "规划章节剧本与互动";
+  if (actor === "LeadAuthor:assessment") return "编写随堂自测";
+  if (actor.startsWith("LeadAuthor:")) {
+    const section = actor.slice("LeadAuthor:".length);
+    return `撰写小节 · ${section}`;
+  }
+  if (actor.startsWith("InteractiveSpecialist:")) {
+    const comp = actor.slice("InteractiveSpecialist:".length);
+    return `制作交互组件 · ${comp}`;
+  }
+  if (actor === "SimulatedReader") return "模拟读者盲测";
+  if (actor === "VisualLayoutCritic") return "视觉与排版审查";
+  return actor;
+}
 
 type StepStatus = "running" | "done" | "error";
 
@@ -46,12 +89,22 @@ type TimelineStep = {
   seq: number;
   kind: TurnEvent["kind"];
   toolName: string;
+  stage: string;
+  actor: string;
   label: string;
   detail: string;
   status: StepStatus;
   researchSteps: TurnEvent[];
   todos?: NonNullable<Turn["todos"]>;
   previous?: NonNullable<Turn["todos"]>;
+};
+
+type StageGroup = {
+  key: string;
+  stage: string;
+  title: string;
+  status: StepStatus;
+  steps: TimelineStep[];
 };
 
 function toolLabel(name: string): string {
@@ -62,7 +115,14 @@ function eventLabel(event: TurnEvent): string {
   switch (event.kind) {
     case "turn_started": return "请求已接收";
     case "todo/write": return "计划已更新";
-    case "model_started": return "正在请求模型，等待响应";
+    case "model_started":
+      return event.stage ? stageTitle(event.stage) : "正在请求模型，等待响应";
+    case "stage_started":
+      return event.stage ? stageTitle(event.stage) : actorLabel(event.actor);
+    case "stage_finished": {
+      const base = event.stage ? stageTitle(event.stage) : actorLabel(event.actor);
+      return event.success === false ? `${base} · 失败` : `${base} · 完成`;
+    }
     case "sandbox_preparing": return "正在准备沙箱";
     case "tool_started": return toolLabel(event.tool_name);
     case "tool_finished": {
@@ -89,11 +149,11 @@ function eventLabel(event: TurnEvent): string {
 function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[] {
   const steps: TimelineStep[] = [];
   const toolById = new Map<string, TimelineStep>();
-  let latestResearch: TimelineStep | null = null;
+  const stageStacks = new Map<string, TimelineStep[]>();
 
   let previous: NonNullable<Turn["todos"]> | undefined = events[0]?.seq === 0 ? [] : undefined;
   for (const event of events) {
-    if (event.kind === "message" || event.kind === "turn_started") continue;
+    if (event.kind === "message" || event.kind === "turn_started" || event.kind === "research_step") continue;
     if (event.kind === "todo/write") {
       if (event.todos) {
         const row = toolById.get(event.tool_call_id);
@@ -106,25 +166,60 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
       continue;
     }
 
-    if (event.kind === "research_step") {
-      const target = (event.parent_call_id && toolById.get(event.parent_call_id)) || latestResearch;
-      if (target) {
-        target.researchSteps.push(event);
+    if (event.kind === "stage_started") {
+      const prevModel = steps.at(-1);
+      if (prevModel?.kind === "model_started" && prevModel.status === "running") {
+        prevModel.status = "done";
+      }
+      const key = `${event.stage}:${event.actor}`;
+      const step: TimelineStep = {
+        id: `stage:${event.seq}`,
+        seq: event.seq,
+        kind: "stage_started",
+        toolName: "",
+        stage: event.stage,
+        actor: event.actor,
+        label: actorLabel(event.actor, event.stage),
+        detail: (event.detail || event.text).replace(/^\/workspace\//, ""),
+        status: "running",
+        researchSteps: [],
+      };
+      steps.push(step);
+      const bucket = stageStacks.get(key) ?? [];
+      bucket.push(step);
+      stageStacks.set(key, bucket);
+      continue;
+    }
+
+    if (event.kind === "stage_finished") {
+      const prevModel = steps.at(-1);
+      if (prevModel?.kind === "model_started" && prevModel.status === "running") {
+        prevModel.status = "done";
+      }
+      const key = `${event.stage}:${event.actor}`;
+      const bucket = stageStacks.get(key);
+      const existing = bucket?.pop();
+      const failed = event.success === false;
+      const base = actorLabel(event.actor, event.stage);
+      if (existing) {
+        existing.status = failed ? "error" : "done";
+        existing.label = failed ? `${base} · ${event.text || "失败"}` : base;
+        if (!existing.detail && (event.detail || event.text) && !failed) {
+          existing.detail = (event.detail || event.text).replace(/^\/workspace\//, "");
+        }
       } else {
-        // Fallback if research_step arrived without a preceding tool_started
-        const synthetic: TimelineStep = {
-          id: `research:${event.parent_call_id || event.seq}`,
+        steps.push({
+          id: `stage_fin:${event.seq}`,
           seq: event.seq,
-          kind: "tool_started",
-          toolName: "deep_search",
-          label: "深度研究",
-          detail: "",
-          status: turnRunning ? "running" : "done",
-          researchSteps: [event],
-        };
-        steps.push(synthetic);
-        if (event.parent_call_id) toolById.set(event.parent_call_id, synthetic);
-        latestResearch = synthetic;
+          kind: "stage_finished",
+          toolName: "",
+          stage: event.stage,
+          actor: event.actor,
+          label: failed ? `${base} · ${event.text || "失败"}` : base,
+          detail: event.detail.replace(/^\/workspace\//, ""),
+          status: failed ? "error" : "done",
+          researchSteps: [],
+        });
       }
       continue;
     }
@@ -135,6 +230,8 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
         seq: event.seq,
         kind: "tool_started",
         toolName: event.tool_name,
+        stage: event.stage,
+        actor: event.actor,
         label: toolLabel(event.tool_name),
         detail: event.detail.replace(/^\/workspace\//, ""),
         status: "running",
@@ -142,7 +239,6 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
       };
       steps.push(step);
       if (event.tool_call_id) toolById.set(event.tool_call_id, step);
-      if (event.tool_name === "deep_search") latestResearch = step;
       continue;
     }
 
@@ -163,6 +259,8 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
           seq: event.seq,
           kind: "tool_finished",
           toolName: event.tool_name,
+          stage: event.stage,
+          actor: event.actor,
           label: eventLabel(event),
           detail: event.detail.replace(/^\/workspace\//, ""),
           status: failed ? "error" : "done",
@@ -173,7 +271,9 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
     }
 
     if (event.kind === "model_started") {
-      // Collapse consecutive model_started nodes; mark previous model step done when replaced
+      // Inside a workflow stage, the active stage_started row already represents execution;
+      // skip noisy intermediate model_started rows.
+      if (event.stage) continue;
       const prev = steps.at(-1);
       if (prev?.kind === "model_started") {
         prev.seq = event.seq;
@@ -184,6 +284,8 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
         seq: event.seq,
         kind: "model_started",
         toolName: "",
+        stage: "",
+        actor: "",
         label: "正在请求模型，等待响应",
         detail: "",
         status: turnRunning ? "running" : "done",
@@ -226,6 +328,8 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
       seq: event.seq,
       kind: event.kind,
       toolName: event.tool_name,
+      stage: event.stage,
+      actor: event.actor,
       label: eventLabel(event),
       detail: event.detail.replace(/^\/workspace\//, ""),
       status,
@@ -241,15 +345,49 @@ function buildTimeline(events: TurnEvent[], turnRunning: boolean): TimelineStep[
   return steps;
 }
 
+function groupByStage(steps: TimelineStep[]): StageGroup[] {
+  const groups: StageGroup[] = [];
+  const byStage = new Map<string, StageGroup>();
+
+  for (const step of steps) {
+    const stageKey = step.stage || "general";
+    let group = byStage.get(stageKey);
+    if (!group) {
+      group = {
+        key: stageKey,
+        stage: step.stage,
+        title: step.stage ? stageTitle(step.stage) : "执行与发布",
+        status: "done",
+        steps: [],
+      };
+      byStage.set(stageKey, group);
+      groups.push(group);
+    }
+    group.steps.push(step);
+  }
+
+  for (const group of groups) {
+    if (group.steps.some((s) => s.status === "error")) {
+      group.status = "error";
+    } else if (group.steps.some((s) => s.status === "running")) {
+      group.status = "running";
+    } else {
+      group.status = "done";
+    }
+  }
+  return groups;
+}
+
 function StepIcon({ step }: { step: TimelineStep }) {
   if (step.status === "running") return <LoaderCircle size={13} className="execution-spinner" aria-hidden="true" />;
   if (step.status === "error") return <CircleAlert size={13} aria-hidden="true" />;
-  if (step.toolName === "deep_search") return <Search size={13} aria-hidden="true" />;
   if (step.toolName === "publish_book" || step.kind === "book_saved" || step.kind === "book_validating" || step.kind === "book_saving") {
     return <BookCheck size={13} aria-hidden="true" />;
   }
   if (step.toolName === "image_search") return <Image size={13} aria-hidden="true" />;
-  if (step.toolName === "inspect_image") return <Eye size={13} aria-hidden="true" />;
+  if (step.toolName === "inspect_image" || step.toolName === "inspect_local_render" || step.toolName === "inspect_render_image") {
+    return <Eye size={13} aria-hidden="true" />;
+  }
   if (step.toolName === "web_search" || step.toolName === "web_fetch") return <Globe size={13} aria-hidden="true" />;
   if (step.toolName === "exec") return <Terminal size={13} aria-hidden="true" />;
   if (step.toolName.includes("file") || step.toolName === "list_dir") return <FileText size={13} aria-hidden="true" />;
@@ -258,150 +396,10 @@ function StepIcon({ step }: { step: TimelineStep }) {
   return <Check size={13} aria-hidden="true" />;
 }
 
-function ResearchTraceView({
-  step,
-  onBack,
-}: {
-  step: TimelineStep;
-  onBack: () => void;
-}) {
-  const planning = step.researchSteps.filter(
-    (item) => item.stage === "brief" || item.stage === "supervisor_think" || item.stage === "supervisor_plan",
-  );
-  const packing = step.researchSteps.filter((item) => item.stage === "verify_pack" || item.stage === "write_report");
-
-  // Group worker events by actor in arrival order
-  const workerGroups: Array<{ actor: string; items: TurnEvent[] }> = [];
-  const workerMap = new Map<string, TurnEvent[]>();
-  for (const item of step.researchSteps) {
-    if (
-      item.stage === "brief"
-      || item.stage === "supervisor_think"
-      || item.stage === "supervisor_plan"
-      || item.stage === "verify_pack"
-      || item.stage === "write_report"
-    ) {
-      continue;
-    }
-    const actor = item.actor || "研究员";
-    let list = workerMap.get(actor);
-    if (!list) {
-      list = [];
-      workerMap.set(actor, list);
-      workerGroups.push({ actor, items: list });
-    }
-    list.push(item);
-  }
-
-  return (
-    <div className="research-trace-view" aria-label="深度研究内部过程">
-      <div className="research-trace-bar">
-        <button type="button" className="research-trace-back" onClick={onBack}>
-          <ArrowLeft size={13} aria-hidden="true" />
-          <span>返回执行流程</span>
-        </button>
-        <span className={`turn-status-pill is-${step.status}`}>
-          {step.status === "running" ? "进行中" : step.status === "error" ? "异常" : "已完成"}
-        </span>
-      </div>
-      {step.detail && <p className="research-trace-topic">{step.detail}</p>}
-
-      {!step.researchSteps.length ? (
-        <div className="research-trace-empty">
-          {step.status === "running" ? (
-            <>
-              <LoaderCircle size={14} className="execution-spinner" aria-hidden="true" />
-              <span>正在启动深度研究子图…</span>
-            </>
-          ) : (
-            <span>本次深度研究未记录子步骤细节。</span>
-          )}
-        </div>
-      ) : (
-        <div className="research-trace-body">
-          {planning.length > 0 && (
-            <div className="research-trace-group">
-              <div className="research-trace-group-title">
-                <Sparkles size={12} aria-hidden="true" />
-                <span>规划与主管调度</span>
-              </div>
-              <ul className="research-trace-list">
-                {planning.map((item) => (
-                  <li key={item.seq} className={item.success === false ? "is-error" : ""}>
-                    <div className="research-trace-row">
-                      {item.actor && <span className="research-actor-tag">{item.actor}</span>}
-                      <span>{item.text}</span>
-                    </div>
-                    {item.detail && <p className="research-trace-detail">{item.detail}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {workerGroups.length > 0 && (
-            <div className="research-trace-group">
-              <div className="research-trace-group-title">
-                <Globe size={12} aria-hidden="true" />
-                <span>并行研究员轨迹</span>
-              </div>
-              <div className="research-workers-grid">
-                {workerGroups.map((group) => {
-                  const finished = group.items.find((i) => i.stage === "worker_finished");
-                  const workerStatus: StepStatus = finished
-                    ? finished.success === false
-                      ? "error"
-                      : "done"
-                    : step.status === "running"
-                      ? "running"
-                      : "done";
-                  return (
-                    <section key={group.actor} className={`research-worker-card is-${workerStatus}`}>
-                      <header className="research-worker-header">
-                        <strong>{group.actor}</strong>
-                        <span className={`turn-status-pill is-${workerStatus}`}>
-                          {workerStatus === "running" ? "调研中" : workerStatus === "error" ? "失败" : "完成"}
-                        </span>
-                      </header>
-                      <ul className="research-trace-list">
-                        {group.items.map((item) => (
-                          <li key={item.seq} className={item.success === false ? "is-error" : ""}>
-                            <div className="research-trace-row">
-                              <span>{item.text}</span>
-                            </div>
-                            {item.detail && <p className="research-trace-detail">{item.detail}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {packing.length > 0 && (
-            <div className="research-trace-group">
-              <div className="research-trace-group-title">
-                <BookCheck size={12} aria-hidden="true" />
-                <span>核验与研究报告</span>
-              </div>
-              <ul className="research-trace-list">
-                {packing.map((item) => (
-                  <li key={item.seq} className={item.success === false ? "is-error" : ""}>
-                    <div className="research-trace-row">
-                      <span>{item.text}</span>
-                    </div>
-                    {item.detail && <p className="research-trace-detail">{item.detail}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function StageStatusIcon({ status }: { status: StepStatus }) {
+  if (status === "running") return <LoaderCircle size={13} className="execution-spinner" aria-hidden="true" />;
+  if (status === "error") return <CircleAlert size={13} aria-hidden="true" />;
+  return <Check size={13} aria-hidden="true" />;
 }
 
 export function ExecutionProgress({ starting, turn, events, connected }: {
@@ -409,7 +407,7 @@ export function ExecutionProgress({ starting, turn, events, connected }: {
 }) {
   const [now, setNow] = useState(Date.now);
   const [expanded, setExpanded] = useState(true);
-  const [selectedResearchId, setSelectedResearchId] = useState<string | null>(null);
+  const [stageToggles, setStageToggles] = useState<Record<string, boolean>>({});
   const running = starting || turn?.status === "running";
 
   useEffect(() => {
@@ -418,15 +416,19 @@ export function ExecutionProgress({ starting, turn, events, connected }: {
     return () => clearInterval(timer);
   }, [running]);
 
-  // Reset drill-in selection when starting a fresh turn
   useEffect(() => {
     if (starting) {
-      setSelectedResearchId(null);
       setExpanded(true);
+      setStageToggles({});
     }
   }, [starting]);
 
   const timeline = useMemo(() => buildTimeline(events, running), [events, running]);
+  const hasWorkflowStages = useMemo(() => timeline.some((step) => Boolean(step.stage)), [timeline]);
+  const stageGroups = useMemo(
+    () => (hasWorkflowStages ? groupByStage(timeline) : []),
+    [hasWorkflowStages, timeline],
+  );
 
   if (!starting && !turn && !events.length) return null;
 
@@ -445,11 +447,11 @@ export function ExecutionProgress({ starting, turn, events, connected }: {
   const lastTime = latest?.occurred_at ? Date.parse(latest.occurred_at) : latest?.received_at;
   const elapsed = lastTime && Number.isFinite(lastTime) ? Math.max(0, Math.floor((now - lastTime) / 1000)) : 0;
 
-  const selectedResearch = selectedResearchId
-    ? timeline.find((step) => step.id === selectedResearchId) ?? null
-    : null;
-
   const cardStatus: StepStatus = running ? "running" : turn?.status === "failed" ? "error" : "done";
+  const countLabel = hasWorkflowStages
+    ? `${stageGroups.length} 阶段`
+    : `${timeline.length} 步`;
+
   return (
     <section className={`execution-progress is-${cardStatus}`} aria-label="执行进度">
       <button
@@ -468,7 +470,7 @@ export function ExecutionProgress({ starting, turn, events, connected }: {
         </span>
         <span className="execution-header-meta">
           {running && latest && <span className="execution-elapsed">{elapsed}s</span>}
-          {timeline.length > 0 && <span className="execution-count">{timeline.length} 步</span>}
+          {timeline.length > 0 && <span className="execution-count">{countLabel}</span>}
           {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         </span>
       </button>
@@ -480,46 +482,71 @@ export function ExecutionProgress({ starting, turn, events, connected }: {
         <p className="execution-wait">暂未收到新的进度，当前操作仍在等待结果。可以停止执行或核对状态。</p>
       )}
 
-      {expanded && (
-        selectedResearch ? (
-          <ResearchTraceView step={selectedResearch} onBack={() => setSelectedResearchId(null)} />
-        ) : timeline.length > 0 ? (
+      {expanded && timeline.length > 0 && (
+        hasWorkflowStages ? (
+          <div className="stage-groups">
+            {stageGroups.map((group) => {
+              const defaultOpen = group.status === "running" || group.status === "error" || !running;
+              const isOpen = stageToggles[group.key] ?? defaultOpen;
+              const doneCount = group.steps.filter((s) => s.status === "done").length;
+              const metaText = group.status === "running"
+                ? `${doneCount}/${group.steps.length} 进行中`
+                : group.status === "error"
+                  ? "有异常"
+                  : `${group.steps.length} 项已完成`;
+              return (
+                <div key={group.key} className={`stage-group is-${group.status}`}>
+                  <button
+                    type="button"
+                    className="stage-group-header"
+                    aria-expanded={isOpen}
+                    onClick={() => setStageToggles((prev) => ({ ...prev, [group.key]: !isOpen }))}
+                  >
+                    <span className="stage-group-title">
+                      <span className="stage-group-icon"><StageStatusIcon status={group.status} /></span>
+                      <span>{group.title}</span>
+                    </span>
+                    <span className="stage-group-meta">
+                      <span>{metaText}</span>
+                      {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <ol className="turn-timeline stage-group-body">
+                      {group.steps.map((step) => (
+                        <li key={step.id} className={`turn-step is-${step.status}`}>
+                          <span className="turn-step-icon">
+                            <StepIcon step={step} />
+                          </span>
+                          <div className="turn-step-content">
+                            <span className="turn-step-title">{step.label}</span>
+                            {step.todos && <TodoChange todos={step.todos} previous={step.previous} />}
+                            {step.detail && <code className="turn-step-detail">{step.detail}</code>}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
           <ol className="turn-timeline">
             {timeline.map((step) => (
               <li key={step.id} className={`turn-step is-${step.status}`}>
                 <span className="turn-step-icon">
                   <StepIcon step={step} />
                 </span>
-                {step.toolName === "deep_search" ? (
-                  <button
-                    type="button"
-                    className="turn-step-drill"
-                    onClick={() => setSelectedResearchId(step.id)}
-                  >
-                    <span className="turn-step-drill-main">
-                      <span className="turn-step-title">{step.label}</span>
-                      {step.detail && <span className="turn-step-sub">{step.detail}</span>}
-                    </span>
-                    <span className="turn-step-drill-action">
-                      <span>
-                        {step.researchSteps.length > 0
-                          ? `内部 ${step.researchSteps.length} 步`
-                          : "查看内部过程"}
-                      </span>
-                      <ChevronRight size={13} aria-hidden="true" />
-                    </span>
-                  </button>
-                ) : (
-                  <div className="turn-step-content">
-                    <span className="turn-step-title">{step.label}</span>
-                    {step.todos && <TodoChange todos={step.todos} previous={step.previous} />}
-                    {step.detail && <code className="turn-step-detail">{step.detail}</code>}
-                  </div>
-                )}
+                <div className="turn-step-content">
+                  <span className="turn-step-title">{step.label}</span>
+                  {step.todos && <TodoChange todos={step.todos} previous={step.previous} />}
+                  {step.detail && <code className="turn-step-detail">{step.detail}</code>}
+                </div>
               </li>
             ))}
           </ol>
-        ) : null
+        )
       )}
     </section>
   );

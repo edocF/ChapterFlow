@@ -1,5 +1,7 @@
 # Livingbook Agent：可编辑书稿与数据库成品
 
+> 历史设计。ChapterFlow 现以逐章生成高质量教程为目标。本文涉及选择题、掌握度和自适应续章的设计属于早期方案。以[现行产品方向](../../chapterflow-overview.md)为准。
+
 更新于 2026-12-04。Task 1–9 与 ask_user 已实施。Task 10 已接通指定版本的反馈附件、明确发起的下一章生成和整书保存。验收状态见 [Task 10 验收记录](../reviews/2026-12-04-livingbook-task10.md)。
 
 执行范围见 [改造计划](../plans/2026-12-01-livingbook-local-files.md)，验证与历史修正见 [Review 记录](../reviews/2026-12-01-livingbook-task1-4.md)。

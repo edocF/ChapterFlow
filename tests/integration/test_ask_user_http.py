@@ -20,7 +20,7 @@ async def test_http_question_recovery_without_model_save_history_and_explicit_re
     store = LibraryStore(cfg.library_path)
     await store.setup()
     async with open_checkpointer(cfg.checkpoint_path) as saver:
-        provider = Provider([ask(), AIMessage(content="其他书聊聊")])
+        provider = Provider([ask(), AIMessage(content="其他书聊聊"), AIMessage(content="普通对话")])
         agent = make_livingbook_agent(cfg, provider, saver, store, sandbox=HttpBookSandbox(tmp_path), user_input=True)
         runtime = AgentRuntime(agent)
         async with client_for(create_app(config=cfg, runtime=runtime)) as client:
@@ -41,10 +41,9 @@ async def test_http_question_recovery_without_model_save_history_and_explicit_re
             await runtime.active_turn.wait()
             assert runtime.active_turn.status == "completed"
             # Legacy generic HTTP sessions have no book question UI/answer route.
-            agent.provider = Provider([AIMessage(content="普通对话")])
             assert (await client.post("/turns", json={"session_key": "api:legacy", "message": "你好"})).status_code == 202
             await runtime.active_turn.wait()
-            assert "ask_user" not in {tool.name for tool in agent.provider.calls[-1]["tools"]}
+            assert "ask_user" not in {tool.name for tool in provider.calls[-1]["tools"]}
             assert (await client.get(url)).json()["book_revision"] == 0
     async with client_for(create_app(config=cfg)) as client:
         url = f"/books/{bid}"

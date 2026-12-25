@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from chapterflow.config.schema import ToolFoldingConfig
 
-FOLDABLE = {"web_search", "image_search", "web_fetch", "deep_search", "read_file", "list_dir", "exec", "write_file", "edit_file"}
+FOLDABLE = {"web_search", "image_search", "web_fetch", "read_file", "list_dir", "exec", "write_file", "edit_file"}
 
 
 def _size(text: str) -> int:

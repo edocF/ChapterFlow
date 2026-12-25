@@ -15,6 +15,7 @@
   "dependencies": {
     "@json-render/core": "0.21.0",
     "@json-render/react": "0.21.0",
+    "@remotion/player": "^4.0.551",
     "@types/katex": "^0.16.8",
     "katex": "^0.19.1",
     "lucide-react": "^0.468.0",
@@ -25,6 +26,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.0",
     "remark-math": "^6.0.0",
+    "remotion": "^4.0.551",
     "zod": "^4.0.0"
   },
   "devDependencies": {

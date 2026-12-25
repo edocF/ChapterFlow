@@ -67,7 +67,8 @@ async def start(book_id: str, body: BookTurnRequest, request: Request):
 @router.get("/{book_id}/learning-feedback")
 async def learning_feedback(book_id: str, request: Request, chapter_id: str = Query(min_length=1, max_length=128),
                             chapter_version: int = Query(ge=1, le=2**63 - 1)):
-    return await _books(request).learning_feedback(book_id, chapter_id, chapter_version)
+    await _books(request).resolve(book_id)
+    raise HTTPException(410, "Learning feedback has been retired")
 
 
 @router.patch("/{book_id}/goal")
@@ -87,9 +88,16 @@ async def cancel_question(book_id: str, request_id: str, request: Request):
 
 @router.post("/{book_id}/events")
 async def append_events(book_id: str, body: LearningEventBatchRequest, request: Request):
+    await _books(request).resolve(book_id)
+    raise HTTPException(410, "Learning event recording has been retired")
+
+
+@router.post("/{book_id}/authoring/cancel")
+async def cancel_authoring(book_id: str, request: Request):
     service = _books(request)
     await service.resolve(book_id)
-    return await service.library.append_learning_events(book_id, body.model_dump(mode="json"))
+    cancelled = await service.cancel_authoring(book_id)
+    return {"cancelled": cancelled}
 
 
 @router.get("/{book_id}/events")

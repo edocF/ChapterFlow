@@ -31,7 +31,7 @@ type LearningRuntimeProviderProps = {
   chapterId: string;
   chapterVersion: number;
   assessment: AssessmentMap;
-  onEvent: (event: LearningEventDraft) => void;
+  onEvent?: (event: LearningEventDraft) => void;
   children: ReactNode;
   draftScope?: string;
   onStorageError?: () => void;
@@ -71,7 +71,7 @@ export function LearningRuntimeProvider({
         }
       }
       setEventError(null);
-      onEvent({
+      onEvent?.({
         type,
         chapter_id: chapterId,
         chapter_version: chapterVersion,
@@ -90,16 +90,19 @@ export function LearningRuntimeProvider({
     loadDraft<T>(interactionId: string) {
       const key = `${draftScope ?? chapterId}:${interactionId}`;
       if (draftCache.current.has(key)) return draftCache.current.get(key) as T | null;
+      if (!onEvent) return null;
       try { return draftStore.load<T>(key); } catch { reportStorage(); return null; }
     },
     saveDraft(interactionId, draft) {
       const key = `${draftScope ?? chapterId}:${interactionId}`;
       draftCache.current.set(key, draft);
+      if (!onEvent) return;
       try { draftStore.save(key, draft); } catch { reportStorage(); }
     },
     clearDraft(interactionId) {
       const key = `${draftScope ?? chapterId}:${interactionId}`;
       draftCache.current.set(key, null);
+      if (!onEvent) return;
       try { draftStore.remove(key); } catch { reportStorage(); }
     },
   }), [assessment, chapterId, chapterVersion, onEvent, draftScope, onStorageError, eventError]);
@@ -111,6 +114,10 @@ export function useLearningRuntime() {
   const value = useContext(LearningRuntimeContext);
   if (!value) throw new Error("Interactive chapter modules must be rendered inside LearningRuntimeProvider.");
   return value;
+}
+
+export function useOptionalLearningRuntime() {
+  return useContext(LearningRuntimeContext);
 }
 
 export function LearningEventError({ interactionId }: { interactionId: string }) {

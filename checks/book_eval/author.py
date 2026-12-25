@@ -7,9 +7,11 @@ import time
 from collections import Counter
 
 from httpx import ASGITransport, AsyncClient
+from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.messages import AIMessage
 from opentelemetry import propagate
 
-from chapterflow.agent.factory import make_provider
+from chapterflow.agent.factory import make_chat_model
 from chapterflow.api.app import create_app
 from chapterflow.config import load_config
 from chapterflow.livingbook.agent import make_livingbook_agent
@@ -24,29 +26,28 @@ def save(path, data):
     return hashlib.sha256(raw).hexdigest()
 
 
-class Budget:
-    def __init__(self, provider, limit):
-        self.provider = provider
+class Budget(AsyncCallbackHandler):
+    def __init__(self, limit):
         self.limit = limit
         self.stats = Counter()
         self.tools = Counter()
 
-    def get_default_model(self):
-        return self.provider.get_default_model()
-
-    async def chat(self, **kwargs):
+    async def on_chat_model_start(self, serialized, messages, **kwargs):
         if self.stats["calls"] >= self.limit:
             raise RuntimeError("book model budget exhausted")
         self.stats["calls"] += 1
-        result = await self.provider.chat(**kwargs)
-        self.tools.update(call["name"] for call in result.tool_calls)
-        for k in ("input_tokens", "output_tokens"):
-            self.stats[k] += (result.usage_metadata or {}).get(k, 0)
-        return result
+
+    async def on_llm_end(self, response, **kwargs):
+        if response.generations and response.generations[0]:
+            msg = getattr(response.generations[0][0], "message", None)
+            if isinstance(msg, AIMessage):
+                self.tools.update(call["name"] for call in msg.tool_calls)
+                for k in ("input_tokens", "output_tokens"):
+                    self.stats[k] += (msg.usage_metadata or {}).get(k, 0)
 
 
 def request(data, catalog):
-    common = "全书三章，中文，每章约 20–25 分钟，含实例和带反馈的练习。"
+    common = "全书三章，中文，每章约 20–25 分钟，含可跟做的实例和可选开放练习。"
     if not catalog:
         return {
             "required_output": "book",
@@ -55,7 +56,6 @@ def request(data, catalog):
             + common
             + "根据读者基础规划从理解概念到独立应用的学习路线。需求已明确。只写并保存第一章。",
         }
-    last = catalog["chapters"][-1]
     return {
         "required_output": "book",
         "chapter_action": "append_one",
@@ -67,11 +67,6 @@ def request(data, catalog):
             else "本章在已学概念上推进实践。"
         ),
         "expected_book_revision": catalog["book_revision"],
-        "learning_feedback": {
-            "chapter_id": last["chapter_id"],
-            "chapter_version": last["version"],
-            "through_seq": 0,
-        },
     }
 
 
@@ -123,19 +118,16 @@ async def generate(folder, arm, data, limit, seconds):
         cfg.sandbox.host_storage_root = cfg.sandbox.host_storage_root.rstrip("/") + "/" + suffix
     cfg.storage.root = folder
     cfg.checkpoint.sqlite_path = None
-    budget = Budget(make_provider(cfg, max_retries=0), limit)
+    budget = Budget(limit)
+    chat_model = make_chat_model(cfg, max_retries=0).model_copy(update={"callbacks": [budget]})
     store = LibraryStore(cfg.library_path)
     await store.setup()
     result = {"delivered": False}
     start = time.monotonic()
     async with open_checkpointer(cfg.checkpoint_path) as saver:
-        agent = make_livingbook_agent(cfg, budget, saver, store, user_input=True)
-        if arm == "A":
-            agent.tools.unregister("deep_search")
+        agent = make_livingbook_agent(cfg, chat_model, saver, store, user_input=True)
         names = sorted(t.name for t in agent.tools.get_definitions())
-        if ("deep_search" in names) != (arm == "B") or not {"web_search", "web_fetch"} <= set(
-            names
-        ):
+        if not {"web_search", "web_fetch"} <= set(names):
             raise RuntimeError("invalid tool registry")
         result["tools"] = names
         runtime = AgentRuntime(agent)

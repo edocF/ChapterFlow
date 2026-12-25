@@ -21,20 +21,12 @@ class CreateBookRequest(BaseModel):
         return value
 
 
-class LearningFeedbackReference(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
-    chapter_id: str = Field(min_length=1, max_length=128)
-    chapter_version: int = Field(ge=1, le=2**63 - 1)
-    through_seq: int = Field(ge=0, le=2**63 - 1)
-
-
 class BookTurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     message: str | None = Field(default=None, max_length=64_000)
     resume: bool = False
     required_output: Literal["book"] | None = None
     resume_question_id: str | None = Field(default=None, min_length=1, max_length=128)
-    learning_feedback: LearningFeedbackReference | None = None
     chapter_action: Literal["append_one"] | None = None
     expected_book_revision: int | None = Field(default=None, ge=0, strict=True)
 
@@ -43,11 +35,11 @@ class BookTurnRequest(BaseModel):
         check_turn_input(self.message, self.resume, self.model_fields_set)
         if self.resume_question_id is not None and not self.resume:
             raise ValueError("resume_question_id requires resume")
-        if self.resume and {"learning_feedback", "chapter_action", "expected_book_revision"} & self.model_fields_set:
-            raise ValueError("resume preserves original feedback and chapter action")
+        if self.resume and {"chapter_action", "expected_book_revision"} & self.model_fields_set:
+            raise ValueError("resume preserves the original chapter action")
         if self.chapter_action == "append_one":
-            if self.required_output != "book" or self.learning_feedback is None or self.expected_book_revision is None:
-                raise ValueError("append_one requires book output, revision and feedback reference")
+            if self.required_output != "book" or self.expected_book_revision is None:
+                raise ValueError("append_one requires book output and revision")
         elif self.expected_book_revision is not None:
             raise ValueError("expected_book_revision requires append_one")
         return self

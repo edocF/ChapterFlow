@@ -28,10 +28,9 @@ def render_continuation_context(book, chapters, previous_package):
         (i for i, node in enumerate(nodes) if node["id"] == previous["source_key"] or node["title"] == previous["title"]),
         min(len(chapters) - 1, max(0, len(nodes) - 1)),
     )
-    nearby = [{**node,
+    nearby = [{"id": node["id"],
                "title": truncate_with_notice(node["title"], 300, "/workspace/roadmap.md"),
-               "intent": truncate_with_notice(node["intent"], 600, "/workspace/roadmap.md"),
-               "notes": node["notes"][:3]} for node in nodes[start:start + 2]]
+               "intent": truncate_with_notice(node["intent"], 600, "/workspace/roadmap.md")} for node in nodes[start:start + 2]]
     previous_source = f"/workspace/work/chapters/{previous['source_key']}/chapter.json"
     handoff = previous_package["handoff"]
     context = {

@@ -1,13 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { BookOpen, RefreshCw, Square, Send } from "lucide-react";
+import { RefreshCw, Square, Send } from "lucide-react";
 import { AppShell, useShellControls } from "../app/AppShell";
 import { ChapterRenderer } from "../chapter/ChapterRenderer";
-import { LearningRuntimeProvider } from "../chapter/LearningRuntime";
-import { ChapterFeedback } from "../components/interactive/ChapterFeedback";
 import { SafeMarkdown } from "../components/reading/SafeMarkdown";
-import { BookRecords } from "../components/reading/BookRecords";
 import { AgentQuestion, AgentQuestionHistory } from "../components/reading/AgentQuestion";
-import { ChapterContinuation } from "../components/reading/ChapterContinuation";
 import { TodoPanel } from "../components/reading/TodoPanel";
 import { ExecutionProgress } from "../components/reading/ExecutionProgress";
 import { ThemeToggle } from "../components/system/ThemeToggle";
@@ -23,9 +19,7 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
   const [goalEdit, setGoalEdit] = useState<{ content: string; revision: string } | null>(null);
   const [cancelActive, setCancelActive] = useState(false);
   const [savingGoal, setSavingGoal] = useState(false);
-  const [showRecords, setShowRecords] = useState(false);
   const [quote, setQuote] = useState("");
-  const [draftWarning, setDraftWarning] = useState(false);
   const blocked = busy || execution.pending || state.unconfirmed;
 
   useEffect(() => { setQuote(""); }, [selected?.chapter_id, selected?.version]);
@@ -44,6 +38,11 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
     if (!text || blocked) return;
     if (await state.send(text, false)) setDraft("");
   }
+  async function generateNextChapter() {
+    if (!book || blocked || execution.pending_question) return;
+    const label = book.chapters.length ? "生成下一章" : "开始生成第一章";
+    if (await state.send(draft.trim() || label, true)) setDraft("");
+  }
   async function saveGoal(event: FormEvent) {
     event.preventDefault(); if (!goalEdit || savingGoal) return;
     setSavingGoal(true);
@@ -51,7 +50,6 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
     finally { setSavingGoal(false); }
   }
   function selectChapter(id: string) { setQuote(""); onSelectChapter(id); }
-  const syncText = state.syncing ? "正在同步学习记录…" : state.pendingEvents ? `${state.pendingEvents} 条学习记录待同步` : "作答和反馈已同步";
 
   if (state.loading && !book) return <div className="book-loading" role="status">正在打开书本…</div>;
   if (!book) return <div className="book-loading"><h1>暂时无法打开书本</h1><p role="alert">{state.error}</p><button className="primary-button" onClick={() => void state.refresh()}>重新读取</button><button className="text-button" onClick={onHome}>返回书架</button></div>;
@@ -119,7 +117,16 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
         <div className="book-composer-actions">
           {busy
             ? <button type="button" className="text-button" disabled={state.starting || !execution.turn} onClick={() => void state.cancel()}><Square size={13} />停止执行</button>
-            : <span className="book-composer-hint">方向清楚后由 Livingbook 自动成书</span>}
+            : (
+              <button
+                type="button"
+                className="text-button"
+                disabled={blocked || Boolean(execution.pending_question)}
+                onClick={() => void generateNextChapter()}
+              >
+                {book.chapters.length ? "生成下一章" : "开始生成第一章"}
+              </button>
+            )}
           <button className="primary-button" disabled={blocked || !draft.trim()}><Send size={14} />发送</button>
         </div>
       </form>
@@ -167,8 +174,7 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
   }
 
   return <AppShell title={book.title} rightLabel="Livingbook" demo={false} onHome={onHome}
-    actions={<><button aria-label="核对状态" className="text-button header-tool book-header-action" onClick={() => void state.refresh()}><RefreshCw size={14} /><span className="book-action-label">核对状态</span></button>
-      <button aria-label="学习记录" className="text-button header-tool book-header-action" onClick={() => setShowRecords((value) => !value)}><BookOpen size={14} /><span className="book-action-label">学习记录</span></button></>}
+    actions={<><button aria-label="核对状态" className="text-button header-tool book-header-action" onClick={() => void state.refresh()}><RefreshCw size={14} /><span className="book-action-label">核对状态</span></button></>}
     left={<BookNavigation>
       <p className="eyebrow">这本书</p><h2>{book.title}</h2><p className="book-muted">{book.chapters.length} 章</p>
       <section><h3>目录</h3>
@@ -190,30 +196,25 @@ export function BookWorkspace({ bookId, chapterId, onHome, onSelectChapter }: {
     main={<div className="real-book-content">
       {book.warnings.length > 0 && <p className="book-notice">部分书稿暂时无法读取。已保存的章节可继续阅读。</p>}
       {goalEdit && state.error && <div className="book-alert" role="alert">{state.error}</div>}
-      {draftWarning && <p className="book-alert" role="alert">答题草稿暂时只能保留在当前页面，请勿刷新；已提交记录的同步状态见下方。</p>}
       {goalEdit && <form className="book-goal-editor goal-form" onSubmit={(event) => void saveGoal(event)}><h2>修改学习目标</h2>
         <label>新的学习目标<textarea value={goalEdit.content} onChange={(event) => setGoalEdit({ ...goalEdit, content: event.target.value })} required maxLength={64000} /></label>
         {(busy || execution.pending) && <label className="book-checkbox"><input type="checkbox" checked={cancelActive} onChange={(event) => setCancelActive(event.target.checked)} />先结束当前任务，再保存目标</label>}
         <div className="book-actions"><button className="primary-button" disabled={savingGoal || !goalEdit.content.trim()}>{savingGoal ? "正在保存…" : "保存目标"}</button><button type="button" className="text-button" onClick={() => setGoalEdit(null)}>取消编辑</button>
           <button type="button" className="text-button" onClick={() => setGoalEdit({ content: book.goal ?? "", revision: book.goal_revision! })}>重新读取目标</button></div>
       </form>}
-      {showRecords && <BookRecords bookId={bookId} chapters={book.chapters} revision={state.eventRevision} />}
       {state.chapterLoading ? <p className="book-content-loading" role="status">正在读取章节…</p>
       : state.chapterError ? <div className="book-empty-chapter"><h1>章节暂时无法显示</h1><p role="alert">{state.chapterError}</p><button className="primary-button" onClick={state.reloadChapter}>重新读取章节</button></div>
       : chapter ? <div onMouseUp={() => { const selection = window.getSelection(); if (selection && !selection.isCollapsed) setQuote(selection.toString().trim().slice(0, 1600)); }}>
         {quote && <button className="text-button book-quote" onClick={() => { setDraft(`关于《${chapter.title}》（第 ${chapter.version} 版）的这段内容：\n> ${quote.replace(/\n/g, "\n> ")}\n\n`); setQuote(""); }}>引用到对话</button>}
-        <ChapterRenderer key={`${bookId}:${chapter.chapter_id}:${chapter.version}`} chapter={chapter} assessment={chapter.assessment} onEvent={state.recordEvent}
-          chapterNumber={book.chapters.findIndex((item) => item.chapter_id === chapter.chapter_id) + 1} draftScope={`${bookId}:${chapter.chapter_id}:v${chapter.version}`} onStorageError={() => setDraftWarning(true)} />
-        {!Object.values(chapter.render_spec.elements).some((element) => element.type === "ChapterFeedback") && <LearningRuntimeProvider chapterId={chapter.chapter_id} chapterVersion={chapter.version} assessment={chapter.assessment}
-          onEvent={state.recordEvent} draftScope={`${bookId}:${chapter.chapter_id}:v${chapter.version}`} onStorageError={() => setDraftWarning(true)}><ChapterFeedback interaction_id="chapter-feedback" /></LearningRuntimeProvider>}
+        <ChapterRenderer key={`${bookId}:${chapter.chapter_id}:${chapter.version}`} chapter={chapter} assessment={chapter.assessment}
+          chapterNumber={book.chapters.findIndex((item) => item.chapter_id === chapter.chapter_id) + 1} />
       </div> : null}
-      {chapter && selected && <ChapterContinuation key={`${bookId}:${chapter.chapter_id}:${chapter.version}`}
-        bookId={bookId} chapterId={chapter.chapter_id} version={chapter.version} number={book.chapters.indexOf(selected) + 1}
-        eventRevision={state.eventRevision} nextId={book.chapters[book.chapters.indexOf(selected) + 1]?.chapter_id}
-        blocked={blocked} actionError={state.feedbackError} onRefresh={state.flushEvents}
-        onRequest={state.useLearningFeedback} onOpen={selectChapter} />}
-      <div className="book-sync" role="status">{syncText}{state.pendingEvents > 0 && <button className="text-button" disabled={state.syncing} onClick={() => void state.flushEvents()}>重试同步</button>}</div>
-      {state.eventError && <p className="book-alert" role="alert">{state.eventError}<button className="text-button" onClick={() => void state.flushEvents()}>重试保存</button></p>}
+      {chapter && selected && (() => {
+        const next = book.chapters[book.chapters.indexOf(selected) + 1];
+        return next
+          ? <button className="primary-button" onClick={() => selectChapter(next.chapter_id)}>阅读下一章</button>
+          : <button className="primary-button" disabled={blocked} onClick={() => void generateNextChapter()}>生成下一章</button>;
+      })()}
     </div>}
     right={<section className="book-chat" aria-label="Livingbook 对话"><header className="book-chat-heading"><span className="book-agent-mark">L</span><div><h2>Livingbook</h2><p>一起理清想法，写成你的书</p></div></header>
       {conversationBody}

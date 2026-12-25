@@ -8,8 +8,6 @@ import pytest
 
 from chapterflow.agent.tools.web import WebFetchTool
 from chapterflow.config.schema import DEFAULT_SANDBOX_ALLOWED_HOSTS, SandboxConfig
-from chapterflow.research.retrieval import extract_retrieval
-from chapterflow.research.state import merge_page_stores
 from chapterflow.sandbox.policy import validate_allowed_hosts
 
 
@@ -44,7 +42,7 @@ async def test_deepseek_fetch_returns_markdown_through_browser_actions_without_s
     scrolled = await tool.ainvoke({"url": url, "action": "scroll", "start_char": 1000})
     assert "Range: chars 1000-2000" in scrolled
     found = await tool.ainvoke({"url": url, "action": "find", "query": "Task switching"})
-    assert "Actual text." in extract_retrieval("web_fetch", {"url": url}, found).pages[url]
+    assert "Actual text." in found
 
 
 @pytest.mark.asyncio
@@ -93,11 +91,4 @@ async def test_web_fetch_browser_primitives_open_scroll_find_and_merge() -> None
     assert f"Action: find | Query: 3.2 Metrics (1 passages, total_chars={len(long_doc)})" in found
     assert "[Match 1/1 at char " in found
     assert "We define pass^k as the probability that all k trials succeed." in found
-
-    # 4. 多次抓取同一 URL 的不同片段时，page_store 应合并保留而非覆盖
-    r1 = extract_retrieval("web_fetch", {"url": url}, opened)
-    r2 = extract_retrieval("web_fetch", {"url": url}, found)
-    merged = merge_page_stores(r1.pages, r2.pages)
-    assert "Overview introduction." in merged[url]
-    assert "We define pass^k as the probability that all k trials succeed." in merged[url]
 

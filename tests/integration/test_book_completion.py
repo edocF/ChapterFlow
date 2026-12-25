@@ -12,6 +12,7 @@ from chapterflow.livingbook.database import LibraryStore
 from chapterflow.runtime.runner import AgentRuntime
 from chapterflow.session.checkpoint import open_checkpointer
 from tests.fakes.book_sources import SourceSandbox
+from tests.fakes.chat_model import FakeChatModel
 
 
 class CompletionSandbox(SourceSandbox):
@@ -32,18 +33,12 @@ class CompletionSandbox(SourceSandbox):
         pass
 
 
-class Provider:
+class Provider(FakeChatModel):
     def __init__(self, replies=None):
-        self.replies = iter(replies or [AIMessage(content="完成")])
-        self.calls = []
+        super().__init__(replies=replies or [AIMessage(content="完成")])
 
     def get_default_model(self):
-        return "offline"
-
-    async def chat(self, **kwargs):
-        self.calls.append(kwargs)
-        reply = next(self.replies)
-        return await reply(kwargs) if callable(reply) else reply
+        return self.model_name
 
 
 async def make(tmp_path, sandbox=None, provider=None, saver=None, max_iterations=8):
@@ -110,7 +105,7 @@ async def test_invalid_book_feedback_is_internal_and_repair_shares_same_budget(t
     try:
         assert await agent.process_direct("生成", sandbox.session, required_output="book") == "已修复"
         state = await agent.inspect_state(sandbox.session)
-        assert state.values["iterations"] == 2
+        assert state.values["thread_model_call_count"] == 2
         assert len(provider.calls) == 2
         candidates = [m for m in state.values["messages"] if isinstance(m, AIMessage) and m.additional_kwargs.get("chapterflow_internal") == "completion_candidate"]
         assert len(candidates) == 1
@@ -150,7 +145,7 @@ async def test_commit_then_crash_before_checkpoint_is_idempotent_on_reopen(tmp_p
         try:
             with pytest.raises(UserFacingError):
                 await agent.process_direct("生成", sandbox.session, required_output="book")
-            assert (await agent.inspect_state(sandbox.session)).next == ("complete",)
+            assert (await agent.inspect_state(sandbox.session)).next == ("BookCompletionMiddleware.after_model",)
         finally:
             await agent.close()
     async with open_checkpointer(checkpoint) as saver:

@@ -56,10 +56,10 @@ async def test_search_registration_respects_anonymous_photos_and_configuration(t
         try:
             assert agent.tools.has("web_search") is expected_web
             assert agent.tools.has("image_search") is expected_image
-            async with agent._open_run(None) as run:
-                assert run.subagents.runner.tools.has("web_search") is expected_web
-                assert run.subagents.runner.tools.has("image_search") is expected_image
-                assert not any(run.subagents.runner.tools.has(name) for name in ["write_file", "exec", "web_fetch", "spawn_subagent"])
+            runner = agent._make_subagent_runner()
+            assert runner.tools.has("web_search") is expected_web
+            assert runner.tools.has("image_search") is expected_image
+            assert not any(runner.tools.has(name) for name in ["write_file", "exec", "web_fetch", "spawn_subagent"])
         finally:
             await agent.close()
 
@@ -74,10 +74,9 @@ async def test_search_runs_through_real_graph_and_progress_without_preparing_san
     provider = Provider([AIMessage(content="先查资料。", tool_calls=[{"id": "search-1", "name": "web_search", "args": {"query": "event loop"}}]), finish])
     cfg = Config(storage={"root": str(tmp_path)}, agents={"defaults": {"workspace": str(tmp_path / "harness")}}, _env_file=None)
     sandbox = CompletionSandbox()
-    agent = make_agent(cfg, provider, InMemorySaver(), sandbox=sandbox)
     search = WebSearchTool(settings=WebSearchConfig(deepseek_api_key="test-key"), transport=httpx.MockTransport(
         lambda _: httpx.Response(200, json={"results": [{"title": "文档", "url": "https://example.org/docs", "snippet": "任务调度"}]})))
-    agent.tools.register(search)
+    agent = make_agent(cfg, provider, InMemorySaver(), sandbox=sandbox, extra_tools=[search])
     runtime = AgentRuntime(agent)
     try:
         turn = runtime.start("帮我查查", sandbox.session)

@@ -85,6 +85,7 @@ async def prepare_web_results(receipts, manager, config):
         if receipt.status == "error" or text.lstrip().startswith("Error"):
             continue
         try:
+            payload: dict = {}
             if name in {"web_search", "image_search"}:
                 payload = json.loads(text)
                 tag = payload.get("category") if name == "image_search" else payload.get("kind", "web")

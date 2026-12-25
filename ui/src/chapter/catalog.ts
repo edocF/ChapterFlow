@@ -12,6 +12,40 @@ const itemSchema = z.object({
   label: z.string().min(1),
 }).strict();
 
+const scenarioOptionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  feedback: z.string(),
+  next_state: z.string().optional(),
+}).strict();
+
+const scenarioStepSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string().min(1),
+  options: z.array(scenarioOptionSchema).min(1),
+}).strict();
+
+const remotionElementSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["heading", "text", "badge", "code", "box", "arrow", "metric", "list"]),
+  content: z.string().min(1),
+  subtext: z.string().optional(),
+  x: z.number().min(0).max(100).optional(),
+  y: z.number().min(0).max(100).optional(),
+  enter_frame: z.number().int().min(0).default(0),
+  motion: z.enum(["fade", "slide_up", "scale_spring", "typewriter", "highlight"]).default("fade"),
+  tone: z.enum(["default", "accent", "success", "warning", "danger", "muted"]).default("default"),
+}).strict();
+
+const remotionSceneSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  duration_frames: z.number().int().min(15).max(600).default(90),
+  caption: z.string().optional(),
+  transition: z.enum(["cut", "fade", "slide"]).default("fade"),
+  elements: z.array(remotionElementSchema).min(1).max(12),
+}).strict();
+
 const sourceItemSchema = z.object({
   title: z.string().min(1),
   url: z.url(),
@@ -75,6 +109,26 @@ export const componentSchemas = {
     css: z.string().max(16000).optional(),
     javascript: z.string().max(32000).optional(),
     height: z.number().int().min(200).max(900).default(360),
+    interaction_id: z.string().min(1).optional(),
+    telemetry_fields: z.array(z.string()).optional(),
+  }).strict(),
+  ScenarioSandbox: z.object({
+    interaction_id: z.string().min(1),
+    title: z.string().min(1).max(120),
+    steps: z.array(scenarioStepSchema).min(1),
+    summary: z.string().optional(),
+    telemetry_fields: z.array(z.string()).optional(),
+  }).strict(),
+  RemotionAnimation: z.object({
+    interaction_id: z.string().min(1),
+    title: z.string().min(1).max(120),
+    description: z.string().max(600).optional(),
+    fps: z.number().int().min(15).max(60).default(30),
+    width: z.number().int().min(320).max(1920).default(960),
+    height: z.number().int().min(200).max(1080).default(540),
+    style: z.enum(["minimal", "data", "narrative", "terminal"]).default("minimal"),
+    scenes: z.array(remotionSceneSchema).min(1).max(12),
+    telemetry_fields: z.array(z.string()).optional(),
   }).strict(),
   Formula: z.object({
     latex: z.string().min(1),
@@ -190,7 +244,15 @@ export const chapterCatalog = defineCatalog(schema, {
     },
     InteractiveDemo: {
       props: componentSchemas.InteractiveDemo,
-      description: "Agent-authored HTML/CSS/JavaScript experiment, manually started in an isolated iframe. No external resources or host API bridge. Use existing question components for recorded answers.",
+      description: "Agent-authored HTML/CSS/JavaScript experiment, manually started in an isolated iframe with optional schema-validated telemetry bridge.",
+    },
+    ScenarioSandbox: {
+      props: componentSchemas.ScenarioSandbox,
+      description: "Trusted declarative multi-step decision scenario sandbox emitting step and completion learning events.",
+    },
+    RemotionAnimation: {
+      props: componentSchemas.RemotionAnimation,
+      description: "Frame-driven Remotion Player motion-graphics explanation with scenes, transitions, and timeline controls.",
     },
     Formula: {
       props: componentSchemas.Formula,

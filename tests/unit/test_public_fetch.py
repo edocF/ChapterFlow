@@ -6,6 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from chapterflow.agent.tools.web import WebFetchTool
+from tests.fakes.chat_model import FakeChatModel
 
 
 @pytest.fixture
@@ -30,13 +31,12 @@ async def test_direct_markdown_layout_preserves_evidence_and_never_forwards_cred
         assert "authorization" not in request.headers
         return httpx.Response(200, text="My title\nUnchanged evidence.")
 
-    provider = AsyncMock()
-    provider.chat.return_value = AIMessage(content='{"0":"# ","1":"invented text"}')
-    fetch = WebFetchTool(manager=None, provider=provider, deepseek_api_key="test-secret",
+    chat_model = FakeChatModel(replies=[AIMessage(content='{"0":"# ","1":"invented text"}')])
+    fetch = WebFetchTool(manager=None, chat_model=chat_model, deepseek_api_key="test-secret",
                          transport=httpx.MockTransport(handler))
     output = await fetch.ainvoke({"url": "https://example.org/doc"})
     assert "# My title\nUnchanged evidence." in output and "invented" not in output
-    assert "test-secret" not in str(provider.chat.await_args.kwargs["messages"])
+    assert "test-secret" not in str(chat_model.calls[0]["messages"])
 
 
 @pytest.mark.asyncio
@@ -55,13 +55,12 @@ async def test_every_redirect_is_resolved_and_private_targets_rejected(dns):
 
 @pytest.mark.asyncio
 async def test_model_failure_keeps_original_and_native_markdown_skips_model(dns):
-    provider = AsyncMock()
-    provider.chat.side_effect = TimeoutError
-    fetch = WebFetchTool(manager=None, provider=provider,
+    chat_model = FakeChatModel(replies=[TimeoutError()])
+    fetch = WebFetchTool(manager=None, chat_model=chat_model,
                          transport=httpx.MockTransport(lambda _: httpx.Response(200, text="original")))
     for path in ("plain", "readme.md"):
         assert "original" in await fetch.ainvoke({"url": "https://example.org/" + path})
-    provider.chat.assert_awaited_once()
+    assert len(chat_model.calls) == 1
 
 
 @pytest.mark.asyncio

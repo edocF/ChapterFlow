@@ -4,9 +4,12 @@ import asyncio
 import ipaddress
 import json
 import socket
+from typing import cast
 
 import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 
 from chapterflow.agent.tools.web_api import MAX_RESPONSE_BYTES, WebApiError, public_http_url
 
@@ -70,9 +73,9 @@ async def fetch_public(url, timeout_seconds, transport=None):
     raise WebApiError("网页重定向次数过多。")
 
 
-async def markdown_layout(text, provider, model, config, timeout_seconds):
+async def markdown_layout(text, chat_model: BaseChatModel | None, config, timeout_seconds):
     """Model selects Markdown markers only. Never accept generated prose as source evidence."""
-    if not provider:
+    if chat_model is None:
         return text
     lines = text.split("\n")
     candidates = {}
@@ -92,13 +95,14 @@ async def markdown_layout(text, provider, model, config, timeout_seconds):
               "Omit all other lines. Never return webpage text.")
     try:
         async with asyncio.timeout(timeout_seconds):
-            result = await provider.chat(
-                messages=[SystemMessage(content=prompt),
-                          HumanMessage(content=json.dumps(candidates, ensure_ascii=False))],
-                model=model, temperature=0, max_tokens=1024,
-                config={**config, "metadata": {**config.get("metadata", {}), "agent_role": "web_markdown"}},
+            runnable = chat_model.bind(temperature=0, max_tokens=1024)
+            result = await runnable.ainvoke(
+                [SystemMessage(content=prompt),
+                 HumanMessage(content=json.dumps(candidates, ensure_ascii=False))],
+                config=cast(RunnableConfig, {**config, "metadata": {**config.get("metadata", {}), "agent_role": "web_markdown"}}),
             )
-        markers = json.loads(result.content)
+        content = result.content if isinstance(result.content, str) else str(result.content)
+        markers = json.loads(content)
         for index, prefix in markers.items():
             if index in candidates and prefix in ("# ", "## ", "### ", "#### ", "- "):
                 lines[int(index)] = prefix + lines[int(index)]

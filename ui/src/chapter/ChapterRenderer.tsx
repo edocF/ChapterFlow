@@ -8,7 +8,7 @@ import { LearningRuntimeProvider, type AssessmentMap, type LearningEventDraft } 
 type ChapterRendererProps = {
   chapter: ChapterPackage;
   assessment: AssessmentMap;
-  onEvent: (event: LearningEventDraft) => void;
+  onEvent?: (event: LearningEventDraft) => void;
   bridge?: string;
   chapterNumber?: number;
   draftScope?: string;
@@ -26,6 +26,12 @@ export function ChapterRenderer({ chapter, assessment, onEvent, bridge, chapterN
     );
   }
 
+  const registry = onEvent ? chapterRegistry : {
+    ...chapterRegistry,
+    ChoiceQuestion: () => null,
+    ConfidenceCheck: () => null,
+    ChapterFeedback: () => null,
+  };
   return (
     <article className="chapter-document">
       <header className="chapter-header">
@@ -50,7 +56,7 @@ export function ChapterRenderer({ chapter, assessment, onEvent, bridge, chapterN
                 draftScope={draftScope}
                 onStorageError={onStorageError}
               >
-                <Renderer spec={parsed.renderSpec as Spec} registry={chapterRegistry} />
+                <Renderer spec={parsed.renderSpec as Spec} registry={registry} />
               </LearningRuntimeProvider>
             </ValidationProvider>
           </ActionProvider>

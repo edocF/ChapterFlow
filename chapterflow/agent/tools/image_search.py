@@ -13,6 +13,7 @@ import unicodedata
 from typing import Literal
 
 import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
@@ -25,7 +26,6 @@ from chapterflow.agent.tools.web_api import (
     request_json,
 )
 from chapterflow.config.schema import WebSearchConfig
-from chapterflow.providers.base import LLMProvider
 
 OPENVERSE_IMAGE_API = "https://api.openverse.org/v1/images/"
 # Openverse can return an empty page for page_size=1 or 2 even when matches exist.
@@ -106,30 +106,30 @@ class ImageSearchTool(BaseTool):
     args_schema: ArgsSchema | None = ImageSearchInput
     settings: WebSearchConfig = Field(exclude=True, repr=False)
     _transport: httpx.AsyncBaseTransport | None = PrivateAttr(default=None)
-    _provider: LLMProvider | None = PrivateAttr(default=None)
-    _model: str | None = PrivateAttr(default=None)
+    _chat_model: BaseChatModel | None = PrivateAttr(default=None)
 
-    def __init__(self, settings: WebSearchConfig, *, provider=None, model=None, transport=None):
+    def __init__(self, settings: WebSearchConfig, *, chat_model: BaseChatModel | None = None, transport=None):
         super().__init__(settings=settings)
         self._transport = transport
-        self._provider = provider
-        self._model = model
+        self._chat_model = chat_model
 
     async def _alternatives(self, query: str, category: str, config: RunnableConfig) -> list[str]:
-        if self._provider is None:
+        if self._chat_model is None:
             return []
         try:
             async with asyncio.timeout(self.settings.timeout):
-                reply = await self._provider.chat(
-                    messages=[
+                runnable = self._chat_model.bind(
+                    temperature=0, max_tokens=512, response_format={"type": "json_object"}
+                )
+                reply = await runnable.ainvoke(
+                    [
                         SystemMessage(content=REWRITE_PROMPT),
                         HumanMessage(content=json.dumps({"query": query, "category": category}, ensure_ascii=False)),
                     ],
-                    model=self._model, temperature=0, max_tokens=512,
-                    response_format={"type": "json_object"},
                     config={**config, "metadata": {**config.get("metadata", {}), "agent_role": "image_query_rewrite"}},
                 )
-            return parse_alternatives(reply.content, query)
+            content = reply.content if isinstance(reply.content, str) else str(reply.content)
+            return parse_alternatives(content, query)
         except Exception as error:
             logger.warning("Image query rewrite unavailable (%s)", type(error).__name__)
             return []

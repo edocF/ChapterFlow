@@ -78,7 +78,7 @@ chapter.json; these are assembled from files by the client.
 
 ## Interactive elements
 
-Use stable interaction_id values. ChoiceQuestion, OrderingTask and MatchingTask
+For new chapters, use optional open-ended exercises and reference solutions in Markdown. Do not create multiple-choice questions, confidence checks or feedback widgets. Legacy question shapes remain readable by the package contract. Use stable interaction_id values. ChoiceQuestion, OrderingTask and MatchingTask
 require a matching assessment entry keyed by interaction_id. ShortAnswer and
 SynthesisTask do not require automatic grading. A Hint references an existing
 interaction. Keep answers out of render props.
@@ -197,20 +197,53 @@ controls are not recorded as learner answers. For questions whose responses need
 to be retained or assessed, use the existing question components alongside it.
 </interactive_demo>
 
+<remotion_animation>
+
+## Frame-driven Remotion animations (`RemotionAnimation`)
+
+When a concept is best taught as a paced, frame-driven motion explainer (e.g., step-by-step
+data flows, architecture walkthroughs, timeline transitions), use `RemotionAnimation` rendered
+by `@remotion/player`. Follow the installed `remotion-best-practices` (frame-driven timing,
+clamped interpolation, spring physics, `<Sequence>` pacing) and `remotion-video-director`
+(creative style presets: `minimal`, `data`, `narrative`, `terminal`) skills.
+
+```json
+{
+  "type": "RemotionAnimation",
+  "props": {
+    "interaction_id": "anim_event_loop",
+    "title": "Event Loop Tick Walkthrough",
+    "fps": 30,
+    "width": 960,
+    "height": 540,
+    "style": "terminal",
+    "scenes": [
+      {
+        "id": "s1",
+        "title": "1. Ready Queue",
+        "duration_frames": 90,
+        "transition": "fade",
+        "caption": "Callbacks run one per tick.",
+        "elements": [
+          {"id": "h1", "kind": "heading", "content": "FIFO Ready Queue", "enter_frame": 0, "motion": "slide_up", "tone": "accent"},
+          {"id": "b1", "kind": "box", "content": "Task A -> yield -> Task B", "enter_frame": 18, "motion": "scale_spring", "tone": "success"}
+        ]
+      }
+    ]
+  },
+  "children": []
+}
+```
+
+</remotion_animation>
+
 <research_and_images>
 
 ## Research and chapter illustrations
 
-- Before committing to a roadmap or drafting a group of chapters, use
-  `deep_search` when it is available and several related questions require
-  reconciling authoritative sources. Scope one pass around the questions that
-  affect what the reader should learn and in what order. Include relevant
-  version, region, or date limits. Reuse existing verified findings when they
-  cover the same questions.
 - Use `web_search` to discover URLs. Rank them by summary or snippet.
   Use `web_fetch` to read promising originals before citing facts or quotes.
-  If deep research is unavailable or leaves a gap, use these tools and
-  mark important uncertainty in the book.
+  When sources leave a gap, mark important uncertainty in the book.
 - Actively search for suitable visuals while drafting a chapter using `image_search`.
   Default `category="all"` searches both illustrations and photographs; pass
   `category="illustration"` or `category="photograph"` only when you want a specific style.

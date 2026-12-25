@@ -58,15 +58,12 @@ async def test_main_agent_receives_native_images_and_checkpoint_retains_only_rep
         interrupted,
     ])
     agent = make_livingbook_agent(cfg, provider, saver, LibraryStore(cfg.library_path), sandbox=HttpBookSandbox(tmp_path))
-    from chapterflow.agent.tools.registry import ToolRegistry
-    execute = ToolRegistry.execute
+    from chapterflow.agent.tools.image_search import ImageSearchTool
 
-    async def execute_with_fixture(self, name, args, config=None):
-        if name == "image_search":
-            return search_output
-        return await execute(self, name, args, config=config)
+    async def search_fixture(self, **kwargs):
+        return search_output
 
-    monkeypatch.setattr(ToolRegistry, "execute", execute_with_fixture)
+    monkeypatch.setattr(ImageSearchTool, "_arun", search_fixture)
     loads = []
 
     async def image_data(url):
@@ -82,7 +79,7 @@ async def test_main_agent_receives_native_images_and_checkpoint_retains_only_rep
         saved = await agent.inspect_state(SESSION)
         receipt, = [m for m in saved.values["messages"] if isinstance(m, ToolMessage) and m.tool_call_id == "look"]
         assert isinstance(receipt.content, str) and PREVIEW in receipt.content and "TEST_PIXELS" not in receipt.content
-        assert saved.next == ("agent",)
+        assert saved.next == ("model",)
     finally:
         await agent.close()
 

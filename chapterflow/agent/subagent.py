@@ -1,21 +1,20 @@
-"""只读子 Agent 图，以及一个父回合拥有的后台任务组。"""
+"""只读子 Agent 图（基于 create_agent），以及一个父回合拥有的后台任务组。"""
 
 import asyncio
 import uuid
-from typing import cast
+from typing import Any, cast
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware, ToolErrorMiddleware
+from langchain.agents.middleware.types import ToolCallRequest
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import HumanMessage
+from langchain_core.outputs import ChatResult
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool
+from langchain_openai.chat_models.base import BaseChatOpenAI
 
-from chapterflow.agent.graph import (
-    AgentState,
-    build_agent_graph,
-    execute_tool_calls,
-    finish_model_limit,
-    invalid_tool_receipts,
-    normalize_invalid_tool_calls,
-    route_after_model,
-)
+from chapterflow.agent.middleware.model_context import InvalidToolCallMiddleware
 from chapterflow.agent.tools.filesystem import ListDirTool, ReadFileTool
 from chapterflow.agent.tools.output import limit_output
 from chapterflow.agent.tools.registry import ToolRegistry
@@ -37,26 +36,42 @@ Distinguish search snippets from page content you actually read.
 MODEL_LIMIT_RESULT = "Sub-agent stopped: model-call limit reached; no final summary produced."
 
 
+class _UnconfiguredSubagentModel(BaseChatModel):
+    @property
+    def _llm_type(self) -> str:
+        return "unconfigured-subagent"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        raise UserFacingError("No model provider is configured for delegation")
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+def _subagent_error_message(error: Exception, request: ToolCallRequest) -> str:
+    return f"Error executing {request.tool_call['name']}: {error}"
+
+
 class SubagentRunner:
     def __init__(
         self,
-        provider,
-        sandbox,
-        model,
+        chat_model: BaseChatModel | None,
+        sandbox: Any,
+        model: str | None = None,
         *,
-        max_iterations=6,
-        max_tokens=4096,
-        temperature=0.7,
-        timeout=90,
-        search_tool=None,
-        image_search_tool=None,
-    ):
+        max_iterations: int = 6,
+        max_tokens: int = 4096,
+        temperature: float = 0.7,
+        timeout: float = 90,
+        search_tool: BaseTool | None = None,
+        image_search_tool: BaseTool | None = None,
+    ) -> None:
         if max_iterations < 1 or timeout <= 0:
             raise ValueError("Sub-agent model-call budget and timeout must be positive")
-        self.provider = provider
+        self.chat_model = chat_model
         self.model = model
         self.max_iterations = max_iterations
-        self.max_tokens = max_tokens
+        self.max_tokens = min(max_tokens, 4096)
         self.temperature = temperature
         self.timeout = timeout
         self.tools = ToolRegistry()
@@ -66,12 +81,29 @@ class SubagentRunner:
             self.tools.register(search_tool)
         if image_search_tool is not None:
             self.tools.register(image_search_tool)
-        self.graph = build_agent_graph(
-            agent_node=self._agent_node,
-            tools_node=self._tools_node,
-            should_continue=self._should_continue,
-            finish_limit_node=self._finish_limit_node,
-            # False 明确禁止继承父图的 checkpointer；子图每次调用独立。
+
+        effective_model: BaseChatModel
+        if chat_model is None:
+            effective_model = _UnconfiguredSubagentModel()
+        elif isinstance(chat_model, BaseChatOpenAI):
+            effective_model = chat_model.model_copy(
+                update={"max_tokens": self.max_tokens, "temperature": self.temperature}
+            )
+        else:
+            effective_model = chat_model
+
+        self.graph = create_agent(
+            model=effective_model,
+            tools=self.tools.get_definitions(),
+            system_prompt=SUBAGENT_PROMPT,
+            middleware=cast(
+                Any,
+                [
+                    InvalidToolCallMiddleware(),
+                    ModelCallLimitMiddleware(run_limit=self.max_iterations, exit_behavior="end"),
+                    ToolErrorMiddleware(on_error=_subagent_error_message),
+                ],
+            ),
             checkpointer=False,
         )
 
@@ -81,67 +113,39 @@ class SubagentRunner:
         values = config.get("configurable", {})
         if not values.get("thread_id") or not values.get("sandbox"):
             raise ValueError("Delegate requires the parent session and its prepared sandbox")
-        if self.provider is None:
+        if self.chat_model is None:
             raise UserFacingError("No model provider is configured for delegation")
 
-        # 借用父沙箱和追踪配置；不换会话、不获取父锁，也不复制父对话。
         child_config: RunnableConfig = {
             **config,
             "configurable": {"thread_id": values["thread_id"], "sandbox": values["sandbox"]},
             "metadata": {**config.get("metadata", {}), "agent_role": "subagent"},
             "run_name": "subagent",
-            "recursion_limit": self.max_iterations * 3 + 3,
+            "recursion_limit": max(25, self.max_iterations * 10 + 10),
         }
-        messages = [SystemMessage(content=SUBAGENT_PROMPT), HumanMessage(content=task)]
         try:
             async with asyncio.timeout(self.timeout):
                 final = await self.graph.ainvoke(
-                    {"messages": messages, "iterations": 0, "sandbox": values["sandbox"]},
+                    {"messages": [HumanMessage(content=task)]},
                     config=child_config,
                 )
         except TimeoutError:
             return "Sub-agent stopped: time limit reached; no final summary produced."
-        summary = str(final["messages"][-1].content).strip()
-        if summary == MODEL_LIMIT_RESULT:
-            return summary
+        last = final["messages"][-1]
+        summary = (last.content if isinstance(last.content, str) else str(last.content)).strip()
+        if summary.startswith("Model call limits exceeded:") or summary == MODEL_LIMIT_RESULT:
+            return MODEL_LIMIT_RESULT
         if not summary:
             return "Sub-agent stopped: the model returned no summary."
         return "Sub-agent result:\n" + limit_output(summary, 8000)
-
-    async def _agent_node(self, state: AgentState, config: RunnableConfig):
-        response = await self.provider.chat(
-            messages=state["messages"],
-            tools=self.tools.get_definitions(),
-            model=self.model,
-            max_tokens=self.max_tokens,
-            temperature=self.temperature,
-            config=config,
-        )
-        if response.response_metadata.get("finish_reason") == "error":
-            raise UserFacingError("Sub-agent model request failed; inspect tracing")
-        response = normalize_invalid_tool_calls(response)
-        return {"messages": [response], "iterations": state["iterations"] + 1}
-
-    async def _tools_node(self, state: AgentState, config: RunnableConfig):
-        receipts = await execute_tool_calls(
-            cast(AIMessage, state["messages"][-1]).tool_calls, self.tools, config
-        )
-        receipts.extend(invalid_tool_receipts(cast(AIMessage, state["messages"][-1])))
-        return {"messages": receipts}
-
-    def _should_continue(self, state: AgentState):
-        return route_after_model(state, self.max_iterations)
-
-    async def _finish_limit_node(self, state: AgentState):
-        return finish_model_limit(state, MODEL_LIMIT_RESULT)
 
 
 class SubagentGroup:
     """每个父回合一组：启动返回 ID，wait 领取结果，close 取消并等待收尾。"""
 
     def __init__(
-        self, runner: SubagentRunner, *, on_progress: ProgressCallback | None = None, max_tasks=4
-    ):
+        self, runner: SubagentRunner, *, on_progress: ProgressCallback | None = None, max_tasks: int = 4
+    ) -> None:
         self.runner = runner
         self.on_progress = on_progress
         self.max_tasks = max_tasks
@@ -166,8 +170,7 @@ class SubagentGroup:
         )
         self._tasks[task_id] = worker
 
-        def finished(done):
-            # 读取异常，避免后台失败却无人领取时出现未处理 Task 异常。
+        def finished(done: asyncio.Task[str]) -> None:
             if not done.cancelled():
                 done.exception()
             if not self._closed and self.on_progress is not None:

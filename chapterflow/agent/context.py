@@ -15,8 +15,8 @@ from langchain_core.messages import (
     SystemMessage,
 )
 
-from chapterflow.agent.graph import repair_invalid_tool_history
 from chapterflow.agent.memory import MemoryStore
+from chapterflow.agent.messages import repair_invalid_tool_history
 from chapterflow.agent.skills import SkillsLoader
 from chapterflow.prompts import load_prompt, prompt_metadata, read_local_prompt
 from chapterflow.utils.helpers import truncate_with_notice
@@ -176,14 +176,12 @@ class ContextBuilder:
                 continue
             request = message.additional_kwargs.get("chapterflow_request", {})
             continuation = request.get("continuation_context")
-            feedback = request.get("context_attachment")
             # The frozen context marks new scoped turns. Older pending turns
             # keep their original history and remain resumable without migration.
             if request.get("book_continuation") and isinstance(continuation, str):
                 first_message = index
-            attachments = [part for part in (continuation, feedback) if isinstance(part, str) and part]
-            if isinstance(message.content, str) and attachments:
-                history[index] = message.model_copy(update={"content": "\n\n".join([message.content, *attachments])})
+            if isinstance(message.content, str) and isinstance(continuation, str) and continuation:
+                history[index] = message.model_copy(update={"content": f"{message.content}\n\n{continuation}"})
             environment = message.additional_kwargs.get("turn_environment")
             if not environment:
                 # Legacy checkpoints have no reliable start time.

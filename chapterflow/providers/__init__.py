@@ -1,6 +1,15 @@
-"""LLM provider abstraction module."""
+"""Standard LangChain chat model constructors and endpoint helpers."""
 
-from chapterflow.providers.base import LLMProvider
-from chapterflow.providers.openai_compat_provider import OpenAICompatProvider
+from chapterflow.providers.chat_model import (
+    is_deepseek_endpoint,
+    is_openrouter_endpoint,
+    make_chat_model,
+    resolve_model_name,
+)
 
-__all__ = ["LLMProvider", "OpenAICompatProvider"]
+__all__ = [
+    "is_deepseek_endpoint",
+    "is_openrouter_endpoint",
+    "make_chat_model",
+    "resolve_model_name",
+]

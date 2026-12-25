@@ -1,43 +1,66 @@
 import pytest
+from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware, ToolErrorMiddleware
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import tool
 
-from chapterflow.agent.graph import execute_tool_calls
+from chapterflow.agent.middleware.lifecycle import ProgressMiddleware
+from chapterflow.agent.state import ChapterFlowAgentState, RunContext
+from tests.fakes.chat_model import FakeChatModel
 
 
 @pytest.mark.asyncio
 async def test_progress_shows_paths_and_failures_without_raw_arguments():
-    class Tools:
-        async def execute(self, name, args, config=None):
-            return "Error writing file: schema mismatch" if name == "write_file" else "success"
+    @tool
+    def write_file(path: str, content: str) -> str:
+        """Write."""
+        return "Error writing file: schema mismatch"
+
+    @tool
+    def exec(command: str) -> str:
+        """Exec."""
+        return "success"
 
     events = []
+
     def record(kind, **data):
         events.append({"kind": kind, **data})
 
-    await execute_tool_calls([
-        {"id": "w1", "name": "write_file", "args": {"path": "/workspace/work/book.json", "content": "secret-source"}},
-        {"id": "e1", "name": "exec", "args": {"command": "echo secret-token"}},
-    ], Tools(), {}, on_progress=record)
-    assert [event["kind"] for event in events] == ["tool_started", "tool_finished", "tool_started", "tool_finished"]
-    assert events[0]["detail"] == "/workspace/work/book.json"
-    assert events[1]["success"] is False
-    assert events[-1]["success"] is True
+    fake = FakeChatModel(
+        replies=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "w1", "name": "write_file", "args": {"path": "/workspace/work/book.json", "content": "secret-source"}, "type": "tool_call"},
+                    {"id": "e1", "name": "exec", "args": {"command": "echo secret-token"}, "type": "tool_call"},
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    graph = create_agent(
+        model=fake,
+        tools=[write_file, exec],
+        middleware=[
+            ModelCallLimitMiddleware(run_limit=4, exit_behavior="end"),
+            ProgressMiddleware(),
+            ToolErrorMiddleware(on_error=lambda e, _req: f"Error: {e}"),
+        ],
+        state_schema=ChapterFlowAgentState,
+        context_schema=RunContext,
+    )
+    await graph.ainvoke(
+        {"messages": [HumanMessage(content="run")]},
+        context=RunContext(on_progress=record, session_key="p"),
+    )
+    tool_events = [e for e in events if e["kind"] in {"tool_started", "tool_finished"}]
+    assert len(tool_events) == 4
+    assert [e["kind"] for e in tool_events].count("tool_started") == 2
+    assert [e["kind"] for e in tool_events].count("tool_finished") == 2
+    write_started = next(e for e in tool_events if e["kind"] == "tool_started" and e["tool_call_id"] == "w1")
+    write_finished = next(e for e in tool_events if e["kind"] == "tool_finished" and e["tool_call_id"] == "w1")
+    exec_finished = next(e for e in tool_events if e["kind"] == "tool_finished" and e["tool_call_id"] == "e1")
+    assert write_started["detail"] == "/workspace/work/book.json"
+    assert write_finished["success"] is False
+    assert exec_finished["success"] is True
     assert "secret" not in str(events)
-
-
-@pytest.mark.asyncio
-async def test_research_progress_gets_parent_id_without_changing_session_config():
-    received = []
-
-    class Tools:
-        async def execute(self, name, args, config=None):
-            received.append(config)
-            return "ok"
-
-    config = {"configurable": {"thread_id": "session"}}
-    await execute_tool_calls([
-        {"id": "search", "name": "deep_search", "args": {"topic": "topic"}},
-        {"id": "read", "name": "read_file", "args": {"path": "/workspace/a.md"}},
-    ], Tools(), config)
-    assert received[0]["configurable"] == {"thread_id": "session", "tool_call_id": "search"}
-    assert received[1] is config
-    assert config == {"configurable": {"thread_id": "session"}}

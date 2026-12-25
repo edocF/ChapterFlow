@@ -17,9 +17,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from httpx import ASGITransport, AsyncClient
+from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.messages import AIMessage
 from opentelemetry import propagate
 
-from chapterflow.agent.factory import make_provider
+from chapterflow.agent.factory import make_chat_model
 from chapterflow.api.app import create_app
 from chapterflow.config import load_config
 from chapterflow.livingbook.agent import make_livingbook_agent
@@ -65,37 +67,38 @@ ITEMS = [
 ]
 
 
-class CallRecorder:
-    """Wraps the real provider: hard safety cap plus per-call facts for scoring."""
+class CallRecorder(AsyncCallbackHandler):
+    """Callback cap plus per-call facts for scoring."""
 
-    def __init__(self, provider, limit):
-        self.provider = provider
+    def __init__(self, limit):
         self.limit = limit
         self.calls = []
+        self._starts = {}
 
-    def get_default_model(self):
-        return self.provider.get_default_model()
-
-    async def chat(self, **kwargs):
+    async def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
         if len(self.calls) >= self.limit:
             raise RuntimeError("Evaluation safety budget reached")
-        start = time.monotonic()
-        result = await self.provider.chat(**kwargs)
-        usage = result.usage_metadata or {}
+        self._starts[run_id] = time.monotonic()
+
+    async def on_llm_end(self, response, *, run_id, **kwargs):
+        started = self._starts.pop(run_id, time.monotonic())
+        msg = response.generations[0][0].message if response.generations and response.generations[0] else None
+        if not isinstance(msg, AIMessage):
+            return
+        usage = msg.usage_metadata or {}
         self.calls.append({
-            "finish_reason": result.response_metadata.get("finish_reason", "unknown"),
-            "seconds": round(time.monotonic() - start, 1),
+            "finish_reason": msg.response_metadata.get("finish_reason", "unknown"),
+            "seconds": round(time.monotonic() - started, 1),
             "input_tokens": usage.get("input_tokens", 0),
             "output_tokens": usage.get("output_tokens", 0),
             "cache_read_tokens": (usage.get("input_token_details") or {}).get("cache_read", 0),
             "reasoning_tokens": (usage.get("output_token_details") or {}).get("reasoning", 0),
-            "tools": [call["name"] for call in result.tool_calls],
-            "invalid_tool_calls": len(result.invalid_tool_calls),
+            "tools": [call["name"] for call in msg.tool_calls],
+            "invalid_tool_calls": len(msg.invalid_tool_calls),
         })
         call = self.calls[-1]
         print(f"  call {len(self.calls)}: {call['finish_reason']}, {len(call['tools'])} tools, "
               f"in {call['input_tokens']} / out {call['output_tokens']}", flush=True)
-        return result
 
 
 def estimate_rmb(input_tokens: int, cache_read_tokens: int, output_tokens: int) -> tuple[float, float]:
@@ -140,7 +143,8 @@ def make_task(run_root: Path, limit: int, timeout: int):
             config.sandbox.host_storage_root = config.sandbox.host_storage_root.rstrip("/") + "/" + root.relative_to(base).as_posix()
         config.storage.root = root
         config.checkpoint.sqlite_path = None
-        recorder = CallRecorder(make_provider(config, max_retries=0), limit)
+        recorder = CallRecorder(limit)
+        chat_model = make_chat_model(config, max_retries=0).model_copy(update={"callbacks": [recorder]})
         output = {"delivered": False, "turn_status": "not_started", "error": None, "book_id": None, "chapters": 0}
         print(f"Item {meta.get('topic')}: artifacts in {root}", flush=True)
         start = time.monotonic()
@@ -149,7 +153,7 @@ def make_task(run_root: Path, limit: int, timeout: int):
                 store = LibraryStore(config.library_path)
                 await store.setup()
                 async with open_checkpointer(config.checkpoint_path) as saver:
-                    agent = make_livingbook_agent(config, recorder, saver, store, user_input=True)
+                    agent = make_livingbook_agent(config, chat_model, saver, store, user_input=True)
                     runtime = AgentRuntime(agent)
                     app = create_app(config=config, runtime=runtime)
                     session = None

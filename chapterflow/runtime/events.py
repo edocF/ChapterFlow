@@ -19,6 +19,11 @@ EventKind = Literal[
     "book_validating",
     "book_saving",
     "book_saved",
+    "stage_started",
+    "stage_finished",
+    "review_round",
+    "publication_halted",
+    "publication_degraded",
 ]
 TurnStatus = Literal["running", "completed", "cancelled", "failed", "waiting"]
 

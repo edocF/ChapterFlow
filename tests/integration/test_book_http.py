@@ -1,5 +1,4 @@
 import asyncio
-import copy
 import sqlite3
 from contextlib import asynccontextmanager
 
@@ -66,12 +65,8 @@ async def test_storage_without_model_and_restart_partial_workspace_availability(
         assert (await client.get(base + "/events", params={"after": 2**63})).status_code == 422
         assert (await client.get(base + f"/chapters/{chapter['chapter_id']}", params={"version": 2**63})).status_code == 422
         submission = batch(event(chapter))
-        assert (await client.post(base + "/events", json=submission)).json()["inserted_count"] == 1
-        assert (await client.post(base + "/events", json=submission)).json()["replayed"]
-        changed = copy.deepcopy(submission)
-        changed["events"][0]["payload"] = {"selected": ["b"]}
-        assert (await client.post(base + "/events", json=changed)).status_code == 409
-        assert (await client.post(base + "/events", json=batch(event(chapter, interaction_id="unknown")))).status_code == 422
+        await app.state.library.append_learning_events(source["book_id"], submission)
+        assert (await client.post(base + "/events", json=submission)).status_code == 410
         (tmp_path / "books" / book_id / "roadmap.md").write_text("broken", encoding="utf-8")
         assert (await client.get("/books")).status_code == 200
         assert (await client.get(f"/books/{book_id}")).json()["warnings"]
@@ -168,7 +163,7 @@ async def test_turns_share_runtime_goal_cancellation_and_message_filtering(tmp_p
         assert package.status_code == 200 and package.json()["title"] == "事件循环"
         feedback = event(chapter, type="chapter_feedback_submitted", payload={"difficulty": "hard"})
         del feedback["interaction_id"], feedback["attempt"]
-        assert (await client.post(url + "/events", json=batch(feedback))).json()["inserted_count"] == 1
+        assert (await client.post(url + "/events", json=batch(feedback))).status_code == 410
         await agent.graph.aupdate_state(agent._run_config(sandbox.session), {"messages": [
             HumanMessage(content="private", additional_kwargs={"chapterflow_internal": "book_validation"}),
             AIMessage(content="candidate", additional_kwargs={"chapterflow_internal": "completion_candidate"}),
@@ -180,7 +175,7 @@ async def test_turns_share_runtime_goal_cancellation_and_message_filtering(tmp_p
         previous = (await client.get(url + "/messages", params={"before_message_id": page["next_before"]})).json()
         assert len(previous["messages"]) == 2
         # Clear the synthetic pending checkpoint before starting a real cancellable turn.
-        await agent.graph.aupdate_state(agent._run_config(sandbox.session), {"completion_status": "complete"}, as_node="complete")
+        await agent.graph.aupdate_state(agent._run_config(sandbox.session), {"completion_status": "complete"}, as_node=agent._terminal_node)
         running = await client.post("/turns", json={"message": "继续", "session_key": sandbox.session})
         assert running.status_code == 202
         await entered.wait()

@@ -1,29 +1,29 @@
-"""CLI 和 HTTP 共用的构造入口，业务逻辑仍在 AgentLoop。"""
+"""HTTP 服务共用的构造入口：装配 BaseChatModel 与 AgentLoop。"""
 
-from chapterflow.errors import UserFacingValueError
+from chapterflow.providers.chat_model import make_chat_model
 
-
-def make_provider(config, *, max_retries=None):
-    from chapterflow.providers.openai_compat_provider import OpenAICompatProvider
-
-    api_key = config.get_api_key()
-    if not api_key:
-        raise UserFacingValueError(
-            "No model API key configured; check providers in ~/.chapterflow/config.json"
-        )
-    return OpenAICompatProvider(
-        api_key=api_key, api_base=config.get_api_base(), default_model=config.agents.defaults.model, max_retries=max_retries
-    )
+__all__ = ["make_agent", "make_chat_model"]
 
 
-def make_agent(config, provider, checkpointer, *, identity_prompt: str | None = None, sandbox=None, completion=None, user_input=False):
+def make_agent(
+    config,
+    chat_model,
+    checkpointer,
+    *,
+    identity_prompt: str | None = None,
+    sandbox=None,
+    completion=None,
+    user_input: bool = False,
+    user_input_prefix: str | None = None,
+    extra_tools=(),
+):
     from chapterflow.agent.loop import AgentLoop
     from chapterflow.sandbox.manager import SandboxManager
     from chapterflow.session.lock import SessionGuard
 
     defaults = config.agents.defaults
     return AgentLoop(
-        provider=provider,
+        chat_model=chat_model,
         workspace=config.workspace_path,
         model=defaults.model,
         max_iterations=defaults.max_tool_iterations,
@@ -38,4 +38,6 @@ def make_agent(config, provider, checkpointer, *, identity_prompt: str | None = 
         identity_prompt=defaults.identity_prompt if identity_prompt is None else identity_prompt,
         completion=completion,
         user_input=user_input,
+        user_input_prefix=user_input_prefix,
+        extra_tools=extra_tools,
     )

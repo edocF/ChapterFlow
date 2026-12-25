@@ -82,13 +82,12 @@ def test_arms_and_scores():
 
 @pytest.mark.asyncio
 async def test_parallel_budget():
-    class Fake:
-        async def chat(self, **kwargs):
-            await asyncio.sleep(0)
-            return AIMessage(content="ok")
-
-    budget = Budget(Fake(), 1)
-    results = await asyncio.gather(budget.chat(), budget.chat(), return_exceptions=True)
+    budget = Budget(1)
+    results = await asyncio.gather(
+        budget.on_chat_model_start({}, []),
+        budget.on_chat_model_start({}, []),
+        return_exceptions=True,
+    )
     assert sum(isinstance(x, RuntimeError) for x in results) == 1
 
 

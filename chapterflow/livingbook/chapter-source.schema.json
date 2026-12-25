@@ -450,6 +450,44 @@
           "if": {
             "properties": {
               "type": {
+                "const": "ScenarioSandbox"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_ScenarioSandbox"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RemotionAnimation"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/props_RemotionAnimation"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "Formula"
               }
             },
@@ -692,7 +730,9 @@
             "MatchingTask",
             "OrderingTask",
             "Quote",
+            "RemotionAnimation",
             "RichText",
+            "ScenarioSandbox",
             "Section",
             "ShortAnswer",
             "SourceList",
@@ -1031,9 +1071,19 @@
           "minLength": 1,
           "type": "string"
         },
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
         "javascript": {
           "maxLength": 32000,
           "type": "string"
+        },
+        "telemetry_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "title": {
           "maxLength": 120,
@@ -1168,6 +1218,185 @@
       ],
       "type": "object"
     },
+    "props_RemotionAnimation": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 600,
+          "type": "string"
+        },
+        "fps": {
+          "default": 30,
+          "maximum": 60,
+          "minimum": 15,
+          "type": "integer"
+        },
+        "height": {
+          "default": 540,
+          "maximum": 1080,
+          "minimum": 200,
+          "type": "integer"
+        },
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "scenes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "caption": {
+                "type": "string"
+              },
+              "duration_frames": {
+                "default": 90,
+                "maximum": 600,
+                "minimum": 15,
+                "type": "integer"
+              },
+              "elements": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "enter_frame": {
+                      "default": 0,
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "heading",
+                        "text",
+                        "badge",
+                        "code",
+                        "box",
+                        "arrow",
+                        "metric",
+                        "list"
+                      ],
+                      "type": "string"
+                    },
+                    "motion": {
+                      "default": "fade",
+                      "enum": [
+                        "fade",
+                        "slide_up",
+                        "scale_spring",
+                        "typewriter",
+                        "highlight"
+                      ],
+                      "type": "string"
+                    },
+                    "subtext": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "default": "default",
+                      "enum": [
+                        "default",
+                        "accent",
+                        "success",
+                        "warning",
+                        "danger",
+                        "muted"
+                      ],
+                      "type": "string"
+                    },
+                    "x": {
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "y": {
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "content"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "transition": {
+                "default": "fade",
+                "enum": [
+                  "cut",
+                  "fade",
+                  "slide"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "elements"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": {
+          "default": "minimal",
+          "enum": [
+            "minimal",
+            "data",
+            "narrative",
+            "terminal"
+          ],
+          "type": "string"
+        },
+        "telemetry_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "width": {
+          "default": 960,
+          "maximum": 1920,
+          "minimum": 320,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "interaction_id",
+        "title",
+        "scenes"
+      ],
+      "type": "object"
+    },
     "props_RichText": {
       "additionalProperties": false,
       "properties": {
@@ -1178,6 +1407,87 @@
       },
       "required": [
         "content"
+      ],
+      "type": "object"
+    },
+    "props_ScenarioSandbox": {
+      "additionalProperties": false,
+      "properties": {
+        "interaction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "feedback": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "next_state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "feedback"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "prompt": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "prompt",
+              "options"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "telemetry_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "interaction_id",
+        "title",
+        "steps"
       ],
       "type": "object"
     },

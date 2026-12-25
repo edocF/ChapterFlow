@@ -3,10 +3,11 @@
 import html
 import json
 import re
-from typing import Any, Literal
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field, PrivateAttr, SecretStr
@@ -175,8 +176,7 @@ class WebFetchTool(SandboxTool):
         "and action='scroll' with start_char to read subsequent viewports."
     )
     args_schema: ArgsSchema | None = WebFetchInput
-    provider: Any = Field(default=None, exclude=True, repr=False)
-    model: str | None = Field(default=None, exclude=True, repr=False)
+    chat_model: BaseChatModel | None = Field(default=None, exclude=True, repr=False)
     timeout: float = Field(default=20, gt=0)
     max_chars: int = Field(default=24_000, ge=256)
     deepseek_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""), exclude=True, repr=False)
@@ -239,7 +239,7 @@ class WebFetchTool(SandboxTool):
         elif path.endswith((".py", ".js", ".ts", ".rs", ".go", ".java", ".cpp")):
             text = "```" + path.rsplit(".", 1)[-1] + "\n" + text + "\n```"
         elif not path.endswith((".md", ".markdown")) and response["content_type"] != "text/markdown":
-            text = await markdown_layout(text, self.provider, self.model, config, self.timeout)
+            text = await markdown_layout(text, self.chat_model, config, self.timeout)
         return {"url": response["url"], "content_type": "text/markdown", "text": text}
 
     def _run(self, **kwargs):

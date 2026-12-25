@@ -25,7 +25,8 @@ export async function cancelTurn(id: string): Promise<{ cancelled: boolean; turn
 }
 
 const eventKinds = ["turn_started", "model_started", "message", "sandbox_preparing", "tool_started", "tool_finished",
-  "todo/write", "research_step", "book_validating", "book_saving", "book_saved", "user_input_requested", "turn_finished"] as const;
+  "todo/write", "research_step", "stage_started", "stage_finished", "book_validating", "book_saving", "book_saved",
+  "user_input_requested", "turn_finished"] as const;
 const eventSchema = z.object({
   seq: z.number().int().nonnegative(), turn_id: z.string().optional(),
   todos,

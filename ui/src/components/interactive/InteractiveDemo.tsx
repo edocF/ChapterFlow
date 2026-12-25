@@ -1,6 +1,84 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useOptionalLearningRuntime } from "../../chapter/LearningRuntime";
 
-type Props = { title: string; html: string; css?: string; javascript?: string; height?: number; description?: string };
+type Props = {
+  title: string;
+  html: string;
+  css?: string;
+  javascript?: string;
+  height?: number;
+  description?: string;
+  interaction_id?: string;
+  telemetry_fields?: string[];
+};
+
+const MAX_TELEMETRY_BYTES = 8192;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const tag = Object.prototype.toString.call(value);
+  if (tag !== "[object Object]") return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function hasInvalidTelemetryValue(value: unknown, seen: WeakSet<object>): boolean {
+  if (value === null) return false;
+  const kind = typeof value;
+  if (kind === "string" || kind === "boolean") return false;
+  if (kind === "number") return !Number.isFinite(value);
+  if (kind === "object") {
+    const obj = value as object;
+    if (seen.has(obj)) return true;
+    seen.add(obj);
+    if (Array.isArray(obj)) {
+      return obj.some((item) => hasInvalidTelemetryValue(item, seen));
+    }
+    if (!isPlainObject(obj)) return true;
+    return Object.values(obj).some((item) => hasInvalidTelemetryValue(item, seen));
+  }
+  return true;
+}
+
+export function parseSimulatorBridgeMessage(
+  event: MessageEvent,
+  expectedId: string,
+  allowedFields?: ReadonlySet<string>,
+): Record<string, unknown> | null {
+  try {
+    if (!expectedId) return null;
+    if (typeof event.origin === "string" && event.origin !== "" && event.origin !== "null") {
+      return null;
+    }
+    const data = event.data;
+    if (!isPlainObject(data)) return null;
+    if (data.type !== "chapterflow:telemetry") return null;
+    if (data.interaction_id !== expectedId) return null;
+
+    const rawPayload = data.payload;
+    if (!isPlainObject(rawPayload)) return null;
+    if (hasInvalidTelemetryValue(rawPayload, new WeakSet())) return null;
+
+    const serialized = JSON.stringify(rawPayload);
+    if (typeof serialized !== "string") return null;
+    if (new TextEncoder().encode(serialized).length > MAX_TELEMETRY_BYTES) return null;
+
+    const result: Record<string, unknown> = {};
+    const filterByAllowlist = Boolean(allowedFields && allowedFields.size > 0);
+    for (const [key, value] of Object.entries(rawPayload)) {
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      if (filterByAllowlist && !allowedFields!.has(key)) continue;
+      result[key] = value;
+    }
+    if (Object.keys(result).length === 0) {
+      return null;
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -76,12 +154,51 @@ function readThemeVars(mode: "light" | "dark"): string {
   const computed = typeof document !== "undefined" && typeof getComputedStyle === "function"
     ? getComputedStyle(document.documentElement)
     : null;
+  const resolved: Record<string, string> = {};
   const pairs = Object.entries(fallback).map(([name, defaultValue]) => {
     const value = computed?.getPropertyValue(name).trim() || defaultValue;
+    resolved[name] = value;
     return `${name}:${value}`;
   });
-  pairs.push(`color-scheme:${mode}`, "--radius-control:8px", "--radius-container:12px");
+  pairs.push(
+    `--cf-bg:${resolved["--bg-canvas"]}`,
+    `--cf-fg:${resolved["--text-primary"]}`,
+    `--cf-accent:${resolved["--accent"]}`,
+    `--cf-border:${resolved["--border-subtle"]}`,
+    `color-scheme:${mode}`,
+    "--radius-control:8px",
+    "--radius-container:12px",
+  );
   return pairs.join(";");
+}
+
+function unwrapHtmlDocument(rawHtml: string): { styles: string; body: string } {
+  if (!/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\b|<html\b)/i.test(rawHtml)) {
+    return { styles: "", body: rawHtml };
+  }
+  const styleMatches: string[] = [];
+  const headMatch = rawHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+  if (headMatch) {
+    for (const match of headMatch[1].matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      if (match[1]) styleMatches.push(match[1]);
+    }
+  }
+  const bodyMatch = rawHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  if (bodyMatch) {
+    return { styles: styleMatches.join("\n"), body: bodyMatch[1].trim() };
+  }
+  let stripped = rawHtml
+    .replace(/<!doctype[^>]*>/gi, "")
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
+    .replace(/<\/?html\b[^>]*>/gi, "")
+    .replace(/<\/?body\b[^>]*>/gi, "");
+  if (!headMatch) {
+    stripped = stripped.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_full, cssText: string) => {
+      if (cssText) styleMatches.push(cssText);
+      return "";
+    });
+  }
+  return { styles: styleMatches.join("\n"), body: stripped.trim() };
 }
 
 function useDocumentThemeMode(): "light" | "dark" {
@@ -128,16 +245,54 @@ th,td{padding:6px 10px;border:1px solid var(--border-subtle);text-align:left}
 th{background:var(--bg-elevated);color:var(--text-primary)}
 `;
 
-/** Authored browser code runs only after a click, in an opaque-origin frame with no host bridge. */
-export function InteractiveDemo({ title, html, css = "", javascript = "", height = 360, description }: Props) {
+/** Authored browser code runs only after a click, in an opaque-origin frame with optional validated telemetry bridge. */
+export function InteractiveDemo({
+  title,
+  html,
+  css = "",
+  javascript = "",
+  height = 360,
+  description,
+  interaction_id,
+  telemetry_fields,
+}: Props) {
   const mode = useDocumentThemeMode();
+  const runtime = useOptionalLearningRuntime();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const attemptRef = useRef(1);
   const contentKey = useMemo(() => JSON.stringify([title, html, css, javascript]), [title, html, css, javascript]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const running = activeKey === contentKey;
+  const allowedFields = useMemo(
+    () => (telemetry_fields && telemetry_fields.length > 0 ? new Set(telemetry_fields) : undefined),
+    [telemetry_fields],
+  );
+
+  useEffect(() => {
+    if (!running || !interaction_id || !runtime) return;
+    const handleMessage = (event: MessageEvent) => {
+      const frameWindow = iframeRef.current?.contentWindow;
+      if (event.source != null && frameWindow != null && event.source !== frameWindow) {
+        return;
+      }
+      const payload = parseSimulatorBridgeMessage(event, interaction_id, allowedFields);
+      if (!payload) return;
+      if (runtime.emit("answer_submitted", interaction_id, attemptRef.current, payload)) {
+        attemptRef.current += 1;
+      }
+    };
+    window.addEventListener("message", handleMessage);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [running, interaction_id, allowedFields, runtime]);
+
   const source = useMemo(() => {
     const themeVars = readThemeVars(mode);
-    return `<!doctype html><html lang="zh-CN" data-theme="${mode}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>:root{${themeVars}}${DEMO_BASE_CSS}${css.replace(/<\/style/gi, "<\\/style")}</style></head><body>${html}<script>${javascript.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+    const { styles: docStyles, body } = unwrapHtmlDocument(html);
+    const combinedCss = [docStyles, css].filter(Boolean).join("\n").replace(/<\/style/gi, "<\\/style");
+    return `<!doctype html><html lang="zh-CN" data-theme="${mode}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>:root{${themeVars}}${DEMO_BASE_CSS}${combinedCss}</style></head><body>${body}<script>${javascript.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
   }, [title, html, css, javascript, mode]);
   return <section className="interactive-demo" aria-label={title}>
     <header><div><span className="eyebrow">交互实验</span><h3>{title}</h3></div><div className="interactive-demo-actions">
@@ -145,7 +300,7 @@ export function InteractiveDemo({ title, html, css = "", javascript = "", height
         : <button className="primary-button" onClick={() => setActiveKey(contentKey)}>启动交互</button>}
     </div></header>
     {description && <p className="interactive-demo-description">{description}</p>}
-    {running ? <iframe key={`${generation}:${mode}`} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={source} style={{ height }} />
+    {running ? <iframe ref={iframeRef} key={`${generation}:${mode}`} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={source} style={{ height }} />
       : <p className="interactive-demo-placeholder">启动后可以操作本章实验，观察参数变化带来的结果。</p>}
   </section>;
 }

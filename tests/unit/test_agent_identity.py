@@ -1,13 +1,10 @@
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
 import pytest
 from langchain_core.messages import AIMessage
 
 from chapterflow.agent.context import ContextBuilder
 from chapterflow.agent.factory import make_agent
-from chapterflow.cli.context_preview import build_snapshot
 from chapterflow.config.schema import Config
+from tests.fakes.chat_model import FakeChatModel
 
 
 @pytest.mark.asyncio
@@ -22,15 +19,16 @@ async def test_agent_instances_use_their_selected_identity_and_preview(tmp_path,
     (templates / "reviewer-identity.md").write_text("<identity>REVIEWER-ONLY</identity>", encoding="utf-8")
     monkeypatch.setattr("chapterflow.prompts.TEMPLATES_DIR", templates)
     config = Config(agents={"defaults": {"workspace": str(tmp_path / "harness")}}, _env_file=None)
-    providers = [SimpleNamespace(get_default_model=lambda: "test", chat=AsyncMock(side_effect=lambda **kwargs: AIMessage(content="hello"))) for _ in range(2)]
-    agents = [make_agent(config, providers[0], None),
-              make_agent(config, providers[1], None, identity_prompt="reviewer-identity")]
+    chat_models = [FakeChatModel(replies=[AIMessage(content="hello")]) for _ in range(2)]
+    agents = [
+        make_agent(config, chat_models[0], None),
+        make_agent(config, chat_models[1], None, identity_prompt="reviewer-identity"),
+    ]
     try:
         for index, agent in enumerate(agents):
             await agent.process_direct("hello", f"test:{index}")
-            actual = providers[index].chat.call_args.kwargs["messages"][0].content
-            snapshot = build_snapshot(agent.context)
-            assert snapshot["system_prompt"] == actual
+            actual = chat_models[index].calls[0]["messages"][0].content
+            assert agent.context.build_system_prompt() == actual
             assert "/skills" in actual and "/memory" in actual
             if index == 0:
                 assert "Livingbook" in actual
@@ -42,8 +40,8 @@ async def test_agent_instances_use_their_selected_identity_and_preview(tmp_path,
                 assert "<livingbook_agent>" not in actual
                 assert "prompt:reviewer-identity" in agent.context.build_system_prompt_sections()[0].sources
         # Rebuilding either preview must not report the other agent's prompt versions.
-        assert "reviewer-identity" not in build_snapshot(agents[0].context)["prompt_versions"]
-        assert "livingbook-identity" not in build_snapshot(agents[1].context)["prompt_versions"]
+        assert "reviewer-identity" not in agents[0].context.prompt_metadata()["prompt_versions"]
+        assert "livingbook-identity" not in agents[1].context.prompt_metadata()["prompt_versions"]
     finally:
         for agent in agents:
             await agent.close()

@@ -974,6 +974,92 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.stage-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.stage-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.stage-group.is-running {
+  border-color: var(--accent-border);
+}
+
+.stage-group.is-error {
+  border-color: var(--danger);
+}
+
+.stage-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.stage-group-header:hover {
+  background: var(--bg-hover);
+}
+
+.stage-group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.stage-group-icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.stage-group.is-running .stage-group-icon {
+  color: var(--accent);
+}
+
+.stage-group.is-done .stage-group-icon {
+  color: var(--success);
+}
+
+.stage-group.is-error .stage-group-icon {
+  color: var(--danger);
+}
+
+.stage-group-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.stage-group-body {
+  max-height: none;
+  padding: 6px 10px 8px 14px;
+  background: var(--bg-canvas);
+}
+
 .turn-step {
   position: relative;
   display: flex;

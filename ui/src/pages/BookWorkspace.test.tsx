@@ -98,6 +98,32 @@ it("keeps the left sidebar reader-focused without Agent-internal notes and rende
   expect(within(nav).getByText("掌握调度机制")).toBeInTheDocument();
 });
 
+it("continues a published tutorial without reading or submitting learning records", async () => {
+  const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return response(turn(), 202);
+    if (url.includes("/chapters/")) return response(chapter);
+    if (url.endsWith("/messages")) return response(messagePage);
+    if (url.endsWith("/execution")) return response({ turn: null, pending: false, can_resume: false });
+    return response({ ...book, chapters: [chapterSummary], book_revision: 1 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("EventSource", FakeEvents);
+  render(<BookWorkspace bookId={bookId} onHome={() => {}} onSelectChapter={() => {}} />);
+
+  await screen.findByRole("heading", { name: chapter.title, level: 1 });
+  expect(screen.queryByRole("button", { name: "学习记录" })).not.toBeInTheDocument();
+  const next = await screen.findAllByRole("button", { name: "生成下一章" });
+  await userEvent.click(next.at(-1)!);
+  const postCall = fetcher.mock.calls.find((call) => call[1]?.method === "POST");
+  expect(JSON.parse(postCall![1].body as string)).toEqual({
+    message: "生成下一章",
+    required_output: "book",
+    chapter_action: "append_one",
+    expected_book_revision: 1,
+  });
+  expect(fetcher.mock.calls.some(([url]) => /\/events\b|learning-feedback/.test(url))).toBe(false);
+});
+
 it("ignores an older recovery result arriving after a finished turn", async () => {
   let executionReads = 0;
   let late!: (value: Response) => void;
@@ -149,4 +175,36 @@ it("loads earlier server messages and merges them by stable message identity", a
   expect(await screen.findByText("更早的问题")).toBeInTheDocument();
   expect(screen.getAllByText("最近的回答")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "加载更早的对话" })).not.toBeInTheDocument();
+});
+
+it("triggers chapter authoring with required_output=book and renders live stage_started/stage_finished SSE events", async () => {
+  let active = false;
+  const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { active = true; return response(turn(), 202); }
+    if (url.endsWith("/messages")) return response(messagePage);
+    if (url.endsWith("/execution")) return response({ turn: active ? turn() : null, pending: false, can_resume: false });
+    if (url.startsWith("/turns/")) return response(turn(active ? "running" : "completed", "完成"));
+    return response(book);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("EventSource", FakeEvents);
+  const user = userEvent.setup();
+  render(<BookWorkspace bookId={bookId} onHome={() => {}} onSelectChapter={() => {}} />);
+  const btn = await screen.findByRole("button", { name: "开始生成第一章" });
+  await user.click(btn);
+  await waitFor(() => expect(FakeEvents.instances.length).toBe(1));
+  const postCall = fetcher.mock.calls.find((call) => call[1]?.method === "POST");
+  expect(JSON.parse(postCall![1]!.body as string)).toEqual({ message: "开始生成第一章", required_output: "book" });
+
+  const source = FakeEvents.instances[0];
+  act(() => source.receive("stage_started", { seq: 1, stage: "research", actor: "Researcher:primary_docs" }));
+  await waitFor(() => {
+    const progressRegion = screen.getByRole("region", { name: "执行进度" });
+    expect(progressRegion).toHaveTextContent("阶段 1 · 资料调研");
+    expect(progressRegion).toHaveTextContent("一手文档调研");
+  });
+  act(() => source.receive("stage_finished", { seq: 2, stage: "research", actor: "Researcher:primary_docs", success: true }));
+  active = false;
+  act(() => source.receive("turn_finished", { seq: 3, status: "completed" }));
+  await screen.findByRole("button", { name: "开始生成第一章" });
 });

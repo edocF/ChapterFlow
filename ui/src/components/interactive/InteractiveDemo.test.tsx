@@ -37,6 +37,10 @@ it("injects light/dark theme tokens and updates the running iframe when theme ch
   expect(frame.srcdoc).toContain('data-theme="light"');
   expect(frame.srcdoc).toContain("--bg-canvas:#ffffff");
   expect(frame.srcdoc).toContain("--text-primary:#161b22");
+  expect(frame.srcdoc).toContain("--cf-bg:#ffffff");
+  expect(frame.srcdoc).toContain("--cf-fg:#161b22");
+  expect(frame.srcdoc).toContain("--cf-accent:#1e4d6b");
+  expect(frame.srcdoc).toContain("--cf-border:#e2e5e0");
 
   await act(async () => {
     document.documentElement.dataset.theme = "dark";
@@ -46,4 +50,28 @@ it("injects light/dark theme tokens and updates the running iframe when theme ch
   expect(frame.srcdoc).toContain('data-theme="dark"');
   expect(frame.srcdoc).toContain("--bg-canvas:#181d24");
   expect(frame.srcdoc).toContain("--text-primary:#edf1f5");
+  expect(frame.srcdoc).toContain("--cf-bg:#181d24");
+  expect(frame.srcdoc).toContain("--cf-fg:#edf1f5");
+  expect(frame.srcdoc).toContain("--cf-accent:#6bb0d6");
+  expect(frame.srcdoc).toContain("--cf-border:#262e38");
+});
+
+it("unwraps full HTML documents by lifting head styles and body inner markup", async () => {
+  const fullDoc = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>.demo-card{background:var(--cf-bg);color:var(--cf-fg);}</style>
+</head>
+<body>
+  <div class="demo-card">Unwrapped</div>
+</body>
+</html>`;
+  render(<InteractiveDemo title="完整文档解包" html={fullDoc} />);
+  await userEvent.click(screen.getByRole("button", { name: "启动交互" }));
+  const frame = screen.getByTitle("完整文档解包") as HTMLIFrameElement;
+  expect(frame.srcdoc).toContain(".demo-card{background:var(--cf-bg);color:var(--cf-fg);}");
+  expect(frame.srcdoc).toContain('<div class="demo-card">Unwrapped</div>');
+  expect((frame.srcdoc.match(/<html\b/gi) || []).length).toBe(1);
+  expect((frame.srcdoc.match(/<body\b/gi) || []).length).toBe(1);
 });

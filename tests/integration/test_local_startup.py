@@ -15,7 +15,7 @@ async def test_configured_client_starts_without_postgres_or_sandbox(tmp_path):
         providers={"deepseek": {"api_key": "test-only"}},
         _env_file=None,
     )
-    with patch("chapterflow.agent.factory.make_provider", return_value=None):
+    with patch("chapterflow.agent.factory.make_chat_model", return_value=None):
         app = create_app(Settings(_env_file=None), config=config)
         async with app.router.lifespan_context(app):
             async with AsyncClient(

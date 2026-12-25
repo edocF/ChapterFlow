@@ -46,120 +46,82 @@ it("renders the parallel todo fixture and clears an empty replacement", async ()
   const events = [
     makeEvent(0, "turn_started"),
     makeEvent(1, "todo/write", { todos: [{ content: "梳理需求", status: "pending" }] }),
-    makeEvent(2, "tool_started", { tool_name: "todo_write", tool_call_id: "p" }),
+    makeEvent(2, "tool_started", { tool_name: "write_todos", tool_call_id: "p" }),
     makeEvent(3, "todo/write", { tool_call_id: "p", todos }),
-    makeEvent(4, "tool_finished", { tool_name: "todo_write", tool_call_id: "p", success: true }),
+    makeEvent(4, "tool_finished", { tool_name: "write_todos", tool_call_id: "p", success: true }),
   ];
   rerender(<ExecutionProgress starting={false} connected turn={completedTurn} events={events} />);
   expect(screen.getByText("已完成 1/4 · 实现 fixture 样本")).toBeVisible();
+  expect(screen.getByText("更新计划")).toBeVisible();
   expect(screen.getByText("+1")).toBeVisible();
   expect(screen.getByText("新增 3 · 更新 1")).toBeVisible();
 });
 
-it("pairs tool_started and tool_finished cleanly and lets users drill into deep_search internal turns", async () => {
-  const user = userEvent.setup();
+it("pairs tool_started and tool_finished cleanly and renders tool failure status", async () => {
   const events: TurnEvent[] = [
     makeEvent(1, "model_started"),
     makeEvent(2, "tool_started", {
-      tool_name: "deep_search",
-      tool_call_id: "ds-1",
+      tool_name: "web_search",
+      tool_call_id: "ws-1",
       detail: "浏览器事件循环",
     }),
-    makeEvent(3, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "brief",
-      actor: "规划",
-      text: "研究简报已生成",
-      detail: "拆解宏任务与微任务两个维度",
-      success: true,
-    }),
-    makeEvent(4, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "supervisor_plan",
-      actor: "主管",
-      text: "正在并行调研 2 个子方向…",
-      detail: "宏任务 / 微任务",
-    }),
-    makeEvent(5, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "worker_started",
-      actor: "研究员 1",
-      text: "开始调研：宏任务",
-    }),
-    makeEvent(6, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "worker_search",
-      actor: "研究员 1",
-      text: "检索：event loop task",
-      detail: "读到 2 篇正文",
-      success: true,
-    }),
-    makeEvent(7, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "worker_started",
-      actor: "研究员 2",
-      text: "开始调研：微任务",
-    }),
-    makeEvent(8, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "verify_pack",
-      actor: "核验",
-      text: "研究核验完成：保留 4 条可核验发现，来自 2 篇已读来源。",
-      detail: "检索词 2 个 · 缺口 0 项",
-      success: true,
-    }),
-    makeEvent(9, "research_step", {
-      parent_call_id: "ds-1",
-      stage: "write_report",
-      actor: "报告",
-      text: "研究报告已生成，引用编号已检查",
-      success: true,
-    }),
-    makeEvent(10, "tool_finished", {
-      tool_name: "deep_search",
-      tool_call_id: "ds-1",
+    makeEvent(3, "tool_finished", {
+      tool_name: "web_search",
+      tool_call_id: "ws-1",
       detail: "浏览器事件循环",
       success: true,
     }),
-    makeEvent(11, "tool_started", {
+    makeEvent(4, "tool_started", {
       tool_name: "write_file",
       tool_call_id: "w-1",
       detail: "/workspace/work/chapters/01/chapter.json",
     }),
-    makeEvent(12, "tool_finished", {
+    makeEvent(5, "tool_finished", {
       tool_name: "write_file",
       tool_call_id: "w-1",
       detail: "/workspace/work/chapters/01/chapter.json",
       success: false,
     }),
-    makeEvent(13, "book_saved", { success: true }),
-    makeEvent(14, "turn_finished", { status: "completed" }),
+    makeEvent(6, "book_saved", { success: true }),
+    makeEvent(7, "turn_finished", { status: "completed" }),
   ];
 
   render(<ExecutionProgress starting={false} turn={completedTurn} events={events} connected />);
 
   const region = screen.getByRole("region", { name: "执行进度" });
   expect(within(region).getByText("4 步")).toBeInTheDocument();
+  expect(within(region).getByText("搜索资料")).toBeInTheDocument();
   expect(within(region).getByText("写入文件 · 失败，待处理")).toBeInTheDocument();
   expect(within(region).getByText("work/chapters/01/chapter.json")).toBeInTheDocument();
+});
 
-  // Clicking into deep_search reveals internal supervisor + parallel workers + verification steps
-  const drillButton = within(region).getByRole("button", { name: /深度研究/ });
-  expect(drillButton).toHaveTextContent("内部 7 步");
-  await user.click(drillButton);
+it("groups workflow stages into collapsible sections with clean Chinese labels and hides noisy model_started rows", async () => {
+  const events: TurnEvent[] = [
+    makeEvent(1, "stage_started", { stage: "research", actor: "Researcher:primary_docs" }),
+    makeEvent(2, "model_started", { stage: "research", actor: "Researcher:primary_docs" }),
+    makeEvent(3, "stage_started", { stage: "research", actor: "Researcher:pedagogy" }),
+    makeEvent(4, "stage_finished", { stage: "research", actor: "Researcher:primary_docs", success: true }),
+    makeEvent(5, "stage_finished", { stage: "research", actor: "Researcher:pedagogy", success: false, text: "timeout" }),
+    makeEvent(6, "stage_started", { stage: "interactive", actor: "InteractiveSpecialist:sim_three_pots_stress_test" }),
+    makeEvent(7, "model_started", { stage: "interactive", actor: "InteractiveSpecialist:sim_three_pots_stress_test" }),
+    makeEvent(8, "stage_finished", { stage: "interactive", actor: "InteractiveSpecialist:sim_three_pots_stress_test", success: true }),
+    makeEvent(9, "turn_finished", { status: "completed" }),
+  ];
 
-  const traceView = screen.getByLabelText("深度研究内部过程");
-  expect(within(traceView).getByText("规划与主管调度")).toBeInTheDocument();
-  expect(within(traceView).getByText("研究简报已生成")).toBeInTheDocument();
-  expect(within(traceView).getByText("研究员 1")).toBeInTheDocument();
-  expect(within(traceView).getByText("检索：event loop task")).toBeInTheDocument();
-  expect(within(traceView).getByText("研究员 2")).toBeInTheDocument();
-  expect(within(traceView).getByText("核验与研究报告")).toBeInTheDocument();
-  expect(within(traceView).getByText("研究报告已生成，引用编号已检查")).toBeInTheDocument();
-  expect(within(traceView).queryByText("报告")).not.toBeInTheDocument();
+  render(<ExecutionProgress starting={false} turn={completedTurn} events={events} connected />);
 
-  // Clicking back returns to the parent turn timeline
-  await user.click(within(traceView).getByRole("button", { name: "返回执行流程" }));
-  expect(screen.queryByLabelText("深度研究内部过程")).not.toBeInTheDocument();
-  expect(within(region).getByText("写入文件 · 失败，待处理")).toBeInTheDocument();
+  const region = screen.getByRole("region", { name: "执行进度" });
+  expect(within(region).getByText("2 阶段")).toBeInTheDocument();
+  expect(within(region).getByText("一手文档调研")).toBeInTheDocument();
+  expect(within(region).getByText("教学讲法调研 · timeout")).toBeInTheDocument();
+  expect(within(region).getByText("制作交互组件 · sim_three_pots_stress_test")).toBeInTheDocument();
+  expect(within(region).queryByText(/正在请求模型/)).not.toBeInTheDocument();
+  expect(within(region).queryByText(/InteractiveSpecialist:/)).not.toBeInTheDocument();
+
+  // Collapsing a stage hides its inner steps while keeping the stage header visible
+  const interactiveToggle = within(region).getByRole("button", { name: /阶段 3B · 互动制作/ });
+  expect(interactiveToggle).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(interactiveToggle);
+  expect(interactiveToggle).toHaveAttribute("aria-expanded", "false");
+  expect(within(region).queryByText("制作交互组件 · sim_three_pots_stress_test")).not.toBeInTheDocument();
 });

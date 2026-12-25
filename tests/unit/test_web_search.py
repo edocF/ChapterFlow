@@ -1,6 +1,5 @@
 import asyncio
 import json
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -10,7 +9,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from chapterflow.agent.tools.image_search import ImageSearchTool
 from chapterflow.agent.tools.search import WebSearchTool
 from chapterflow.config.schema import WebSearchConfig
-from chapterflow.research.retrieval import extract_retrieval
+from tests.fakes.chat_model import FakeChatModel
 
 
 def tool(handler, **options):
@@ -47,7 +46,7 @@ async def test_deepseek_search_returns_summary_and_keeps_original_text_for_evide
     assert payload["provider"] == "deepseek"
     assert row["source_url"] == url and row["snippet"] == "短摘要"
     assert row["summary"] == "DeepSeek 提供的单页摘要"
-    assert extract_retrieval("web_search", args, output).pages == ({url: original} if include_content else {})
+    assert ("content" in row and row["content"] == original) if include_content else (not row.get("content"))
 
 
 @pytest.mark.asyncio
@@ -282,11 +281,11 @@ async def test_transport_errors_do_not_echo_credentials_or_request_details():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [401, 429, 503])
 async def test_image_service_errors_do_not_request_rewrites(status):
-    provider = AsyncMock()
+    chat_model = FakeChatModel()
     transport = httpx.MockTransport(lambda _: httpx.Response(status))
-    search = ImageSearchTool(WebSearchConfig(), provider=provider, transport=transport)
+    search = ImageSearchTool(WebSearchConfig(), chat_model=chat_model, transport=transport)
     assert (await search.ainvoke({"query": "solar flare"})).startswith("Error:")
-    provider.chat.assert_not_called()
+    assert not chat_model.calls
 
 
 @pytest.mark.asyncio
@@ -297,35 +296,30 @@ async def test_image_retries_filter_candidates_preserve_params_and_stop_at_budge
         attempts.append(dict(request.url.params))
         return httpx.Response(200, json={"results": [{"license": "by-nc"}]})
 
-    provider = AsyncMock()
     query = "Ammonite fossil"
-    provider.chat.return_value = AIMessage(content=json.dumps({"queries": [
+    chat_model = FakeChatModel(replies=[AIMessage(content=json.dumps({"queries": [
         None, " AMMONITE   fossil ", " ", "https://example.com", "far too many words",
         " fossil  shell ", "Fossil Shell", "ammonite", "shell",
-    ]}))
-    search = ImageSearchTool(WebSearchConfig(), provider=provider, transport=httpx.MockTransport(handler))
+    ]}))])
+    search = ImageSearchTool(WebSearchConfig(), chat_model=chat_model, transport=httpx.MockTransport(handler))
     result = json.loads(await search.ainvoke({"query": query, "category": "photograph", "limit": 1}))
     assert [p.pop("q") for p in attempts] == result["attempted_queries"] == [query, "fossil shell", "ammonite"]
     assert attempts == [{"category": "photograph", "page_size": "3", "license": "cc0,pdm,by", "mature": "false"}] * 3
     assert result["query"] == query and not result["results"] and "matched_query" not in result
-    provider.chat.assert_awaited_once()
+    assert len(chat_model.calls) == 1
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reply", ["not json", "[]", '{"queries": "wrong"}', '{"queries": []}', TimeoutError()])
 async def test_no_guessed_fragments_on_unavailable_rewrite(reply):
-    provider = AsyncMock()
-    if isinstance(reply, Exception):
-        provider.chat.side_effect = reply
-    else:
-        provider.chat.return_value = AIMessage(content=reply)
+    chat_model = FakeChatModel(replies=[reply if isinstance(reply, Exception) else AIMessage(content=reply)])
     requests = []
 
     def empty(request):
         requests.append(request.url.params["q"])
         return httpx.Response(200, json={"results": []})
 
-    search = ImageSearchTool(WebSearchConfig(), provider=provider, transport=httpx.MockTransport(empty))
+    search = ImageSearchTool(WebSearchConfig(), chat_model=chat_model, transport=httpx.MockTransport(empty))
     result = json.loads(await search.ainvoke({"query": "spiral galaxy in infrared"}))
     assert not result["results"]
     assert requests == ["spiral galaxy in infrared"]

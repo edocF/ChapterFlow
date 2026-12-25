@@ -33,6 +33,7 @@ export const chapterPackageSchema = z.object({
     summary: z.string().min(1),
     next_focus: z.string().min(1),
   }).passthrough(),
+  warnings: z.array(z.string()).optional(),
 });
 
 type ParsedEnvelope = z.infer<typeof chapterPackageSchema>;

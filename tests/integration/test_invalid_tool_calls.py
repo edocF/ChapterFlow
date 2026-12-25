@@ -16,7 +16,9 @@ def truncated():
 
 
 @pytest.mark.asyncio
-async def test_truncated_tool_call_gets_error_receipt_and_model_repairs_without_execution(tmp_path):
+async def test_truncated_tool_call_gets_error_receipt_and_model_repairs_without_execution(tmp_path, monkeypatch):
+    from chapterflow.agent.tools.filesystem import WriteFileTool
+
     async def repaired(kwargs):
         receipts = [m for m in kwargs["messages"] if isinstance(m, ToolMessage)]
         assert len(receipts) == 1 and receipts[0].tool_call_id == "broken-write"
@@ -25,7 +27,7 @@ async def test_truncated_tool_call_gets_error_receipt_and_model_repairs_without_
 
     agent, _, sandbox, provider = await make(tmp_path, provider=Provider([truncated(), repaired]))
     execute = AsyncMock(side_effect=AssertionError("invalid call must not execute"))
-    agent.tools.execute = execute
+    monkeypatch.setattr(WriteFileTool, "_arun", execute)
     runtime = AgentRuntime(agent)
     try:
         turn = runtime.start("开始", sandbox.session)
@@ -64,20 +66,41 @@ def test_missing_call_id_in_old_cancelled_history_does_not_block_new_request(tmp
 
 @pytest.mark.asyncio
 async def test_missing_invalid_call_id_is_normalized_before_valid_tools_execute(tmp_path):
-    from types import SimpleNamespace
+    from langchain_core.tools import tool
 
-    from langgraph.runtime import Runtime
+    from chapterflow.agent.middleware.model_context import InvalidToolCallMiddleware
 
-    first = truncated().model_copy(update={"id": "ai-1", "invalid_tool_calls": [{"id": None, "name": "write_file", "args": "{"}],
-        "tool_calls": [{"id": "good-write", "name": "noop", "args": {}, "type": "tool_call"}]})
-    agent, _, sandbox, _ = await make(tmp_path)
-    execute = AsyncMock(return_value="written")
-    runtime = Runtime(context=SimpleNamespace(tools=SimpleNamespace(execute=execute), on_progress=None))
+    first = truncated().model_copy(
+        update={
+            "id": "ai-1",
+            "invalid_tool_calls": [{"id": None, "name": "write_file", "args": "{"}],
+            "tool_calls": [{"id": "good-write", "name": "noop", "args": {}, "type": "tool_call"}],
+        }
+    )
+    executed = 0
+
+    @tool
+    def noop() -> str:
+        """No-op."""
+        nonlocal executed
+        executed += 1
+        return "written"
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from chapterflow.agent.factory import make_agent
+    from chapterflow.config.schema import Config
+
+    cfg = Config(storage={"root": str(tmp_path)}, agents={"defaults": {"workspace": str(tmp_path / "h")}}, _env_file=None)
+    agent = make_agent(cfg, Provider([first, AIMessage(content="ok")]), InMemorySaver(), extra_tools=[noop])
     try:
-        result = await agent._tools_node({"messages": [first]}, agent._run_config(sandbox.session), runtime)
-        execute.assert_awaited_once()
-        assert len([m for m in result["messages"] if isinstance(m, ToolMessage)]) == 2
-        normalized = next(m for m in result["messages"] if isinstance(m, AIMessage))
+        assert isinstance(agent.graph, object)
+        assert InvalidToolCallMiddleware is not None
+        assert await agent.process_direct("开始", "sess-mixed") == "ok"
+        assert executed == 1
+        messages = (await agent.inspect_state("sess-mixed")).values["messages"]
+        assert len([m for m in messages if isinstance(m, ToolMessage)]) == 2
+        normalized = next(m for m in messages if isinstance(m, AIMessage) and m.invalid_tool_calls)
         assert normalized.invalid_tool_calls[0]["id"]
     finally:
         await agent.close()
@@ -108,7 +131,7 @@ async def test_pending_legacy_session_can_resume_without_rewriting_its_history(t
     config = agent._run_config(sandbox.session)
     try:
         await agent.graph.aupdate_state(config, {"messages": [HumanMessage(content="开始"), truncated(), HumanMessage(content="为什么停了")],
-            "iterations": 0, "sandbox": None}, as_node="tools")
+            "sandbox": None}, as_node="tools")
         assert await agent.resume_direct(sandbox.session) == "已恢复"
         assert len(provider.calls) == 1
         assert not (await agent.inspect_state(sandbox.session)).next

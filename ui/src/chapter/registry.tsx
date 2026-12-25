@@ -18,11 +18,13 @@ import { ChoiceQuestion } from "../components/interactive/ChoiceQuestion";
 import { ConfidenceCheck } from "../components/interactive/ConfidenceCheck";
 import { Hint } from "../components/interactive/Hint";
 import { InteractiveDemo } from "../components/interactive/InteractiveDemo";
+import { RemotionAnimation } from "../components/interactive/RemotionAnimation";
 import { InlineFeedback } from "../components/interactive/InlineFeedback";
 import { MatchingTask } from "../components/interactive/MatchingTask";
 import { OrderingTask } from "../components/interactive/OrderingTask";
 import { ShortAnswer } from "../components/interactive/ShortAnswer";
 import { SynthesisTask } from "../components/interactive/SynthesisTask";
+import { ScenarioSandbox } from "./ScenarioSandbox";
 import { chapterCatalog } from "./catalog";
 
 export const { registry: chapterRegistry } = defineRegistry(chapterCatalog, {
@@ -40,6 +42,8 @@ export const { registry: chapterRegistry } = defineRegistry(chapterCatalog, {
     Image: ({ props }) => <ChapterImage {...props} />,
     CodeBlock: ({ props }) => <CodeBlock {...props} />,
     InteractiveDemo: ({ props }) => <InteractiveDemo {...props} />,
+    ScenarioSandbox: ({ props }) => <ScenarioSandbox {...props} />,
+    RemotionAnimation: ({ props }) => <RemotionAnimation {...props} />,
     Formula: ({ props }) => <Formula {...props} />,
     SourceList: ({ props }) => <SourceList {...props} />,
     ChoiceQuestion: ({ props }) => <ChoiceQuestion {...props} />,

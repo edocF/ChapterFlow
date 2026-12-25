@@ -1,7 +1,6 @@
-"""父 Agent 的后台委托工具：启动返回 ID，随后等待并领取结果。"""
+"""父 Agent 的无状态后台委托工具：运行时从 configurable['subagents'] 获取 SubagentGroup。"""
 
 import json
-from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
@@ -26,13 +25,15 @@ class SpawnSubagentTool(BaseTool):
         "Children cannot write, execute commands, browse the web, or spawn more children."
     )
     args_schema: ArgsSchema | None = SpawnSubagentInput
-    group: Any = Field(exclude=True, repr=False)
 
     def _run(self, *args, **kwargs):
         raise NotImplementedError("Use sub-agent tools through ainvoke")
 
     async def _arun(self, task: str, *, config: RunnableConfig) -> str:
-        task_id = self.group.start(task, config=config)
+        group = config.get("configurable", {}).get("subagents")
+        if group is None:
+            raise RuntimeError("Subagent group unavailable for this turn")
+        task_id = group.start(task, config=config)
         return json.dumps(
             {
                 "task_id": task_id,
@@ -52,10 +53,12 @@ class WaitSubagentTool(BaseTool):
     name: str = "wait_subagent"
     description: str = "Wait for one background child and collect its final result. Other children keep running while you wait."
     args_schema: ArgsSchema | None = WaitSubagentInput
-    group: Any = Field(exclude=True, repr=False)
 
     def _run(self, *args, **kwargs):
         raise NotImplementedError("Use sub-agent tools through ainvoke")
 
-    async def _arun(self, task_id: str) -> str:
-        return await self.group.wait(task_id)
+    async def _arun(self, task_id: str, *, config: RunnableConfig) -> str:
+        group = config.get("configurable", {}).get("subagents")
+        if group is None:
+            raise RuntimeError("Subagent group unavailable for this turn")
+        return await group.wait(task_id)

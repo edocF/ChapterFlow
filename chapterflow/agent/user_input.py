@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command, StateSnapshot
 
+from chapterflow.agent.state import MODEL_ENTRY_NODE
 from chapterflow.agent.tools.ask_user import AnswerInput, UserInputError
 
 
@@ -48,7 +49,7 @@ class UserInput:
             return info.interrupted["request_id"]
         messages = info.snapshot.values.get("messages", [])
         meta = receipt_meta(messages[-1]) if messages else {}
-        return meta.get("request_id") if info.snapshot.next == ("agent",) and meta.get("status") == "answered" else None
+        return meta.get("request_id") if info.snapshot.next == (MODEL_ENTRY_NODE,) and meta.get("status") == "answered" else None
 
     async def inspect(self, session):
         config = self.agent._run_config(session)
@@ -58,7 +59,7 @@ class UserInput:
         reply = None
         raw = await self.agent.checkpointer.aget_tuple(config) if interrupted else None
         if interrupted and raw:
-            task_ids = {t.id for t in snapshot.tasks if t.name == "ask_user"}
+            task_ids = {t.id for t in snapshot.tasks if t.name == "tools"}
             for task_id, channel, values in raw.pending_writes or []:
                 if task_id in task_ids and channel == "__resume__":
                     for value in values if isinstance(values, list) else [values]:
@@ -79,13 +80,13 @@ class UserInput:
         # None reuses already durable resume input / successful node writes. Never
         # re-inject Command here. Both stops prevent crossing the model boundary.
         await self.agent.graph.ainvoke(None, self.agent._run_config(session), durability="sync",
-                                      interrupt_after=["ask_user"], interrupt_before=["agent"])
+                                      interrupt_after=["tools"], interrupt_before=[self.agent._model_entry_node])
         stable = await self.inspect(session)
         raw = await self.agent.checkpointer.aget_tuple(self.agent._run_config(session))
         rid = info.saved_reply["request_id"]
         saved = raw is not None and any(receipt_meta(m).get("request_id") == rid and receipt_meta(m).get("status") == "answered"
                                        for m in raw.checkpoint["channel_values"].get("messages", []))
-        if stable.interrupted is not None or stable.snapshot.next != ("agent",) or not saved:
+        if stable.interrupted is not None or stable.snapshot.next != (self.agent._model_entry_node,) or not saved:
             raise UserInputError("answer_not_stable")
         return stable
 
@@ -114,11 +115,11 @@ class UserInput:
             return {"request_id": request_id, "saved": True, "replayed": True}
         reply = {"request_id": request_id, "answers": answers}
         await self.agent.graph.ainvoke(Command(resume={request_id: reply}), self.agent._run_config(session),
-                                      durability="sync", interrupt_after=["ask_user"], interrupt_before=["agent"])
+                                      durability="sync", interrupt_after=["tools"], interrupt_before=[self.agent._model_entry_node])
         # Verify the raw checkpoint, not merely a projected ToolMessage.
         stable = await self.inspect(session)
         raw = await self.agent.checkpointer.aget_tuple(self.agent._run_config(session))
-        if raw is None or stable.interrupted is not None or stable.snapshot.next != ("agent",) or not any(
+        if raw is None or stable.interrupted is not None or stable.snapshot.next != (self.agent._model_entry_node,) or not any(
             receipt_meta(m).get("request_id") == request_id and receipt_meta(m).get("answer_hash") == answer_hash(answers)
             for m in raw.checkpoint["channel_values"].get("messages", [])
         ):
@@ -134,7 +135,7 @@ class UserInput:
             return {"request_id": request_id, "cancelled": True}
         if not current or current["request_id"] != request_id:
             # A saved answer may still be waiting for explicit continuation.
-            if not (existing and info.snapshot.next == ("agent",) and messages[-1] == existing):
+            if not (existing and info.snapshot.next == (self.agent._model_entry_node,) and messages[-1] == existing):
                 raise UserInputError("question_closed")
         if current is not None:
             call_id = current["tool_call_id"]
@@ -145,7 +146,7 @@ class UserInput:
                               name="ask_user", tool_call_id=call_id, id=existing.id if existing else None,
                               additional_kwargs={"user_input": {"request_id": request_id, "status": "cancelled"}})
         await self.agent.graph.aupdate_state(self.agent._run_config(session),
-                                            {"messages": [receipt, AIMessage(content="Task ended by user.")]}, as_node="finish_limit")
+                                            {"messages": [receipt, AIMessage(content="Task ended by user.")]}, as_node=self.agent._terminal_node)
         return {"request_id": request_id, "cancelled": True}
 
     @staticmethod

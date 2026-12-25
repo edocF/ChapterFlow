@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChapterPackage } from "../chapter/package-schema";
-import type { LearningEventDraft } from "../chapter/LearningRuntime";
-import { createLearningEvent, isChapterLearningEventType, isInteractionLearningEventType, type LearningEvent } from "../events/learning-events";
-import { createBookEventQueue } from "../events/book-event-queue";
 import * as books from "../services/book-service";
-import { errorText, ProtocolError } from "../services/http";
+import { errorText } from "../services/http";
 import { watchTurn, type Turn, type TurnEvent } from "../services/turn-client";
 import { cancelUserQuestion, saveUserAnswer, type UserAnswers } from "../services/user-input";
 
@@ -31,11 +28,6 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
   const [chapterError, setChapterError] = useState("");
   const [chapterLoading, setChapterLoading] = useState(false);
   const [chapterAttempt, setChapterAttempt] = useState(0);
-  const [pendingEvents, setPendingEvents] = useState(0);
-  const [eventError, setEventError] = useState("");
-  const [syncing, setSyncing] = useState(false);
-  const [eventRevision, setEventRevision] = useState(0);
-  const [feedbackError, setFeedbackError] = useState("");
   const epoch = useRef(0);
   const lifetime = useRef<AbortController | null>(null);
   const watcher = useRef<(() => void) | null>(null);
@@ -43,8 +35,6 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
   const initializedMessages = useRef(false);
   const recoverySequence = useRef(0);
   const startLock = useRef(false);
-  const queue = useRef(createBookEventQueue());
-  const unsaved = useRef<LearningEvent[]>([]);
   const selected = book?.chapters.find((item) => item.chapter_id === requestedChapter) ?? book?.chapters[0];
 
   function observe(turn: Turn) {
@@ -94,33 +84,11 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
     } finally { if (epoch.current === token && requestNumber === recoverySequence.current) setLoading(false); }
   }
 
-  async function flushEvents(): Promise<boolean> {
-    const token = epoch.current;
-    setSyncing(true); setEventError("");
-    try {
-      while (unsaved.current.length) { queue.current.enqueue(bookId, [unsaved.current[0]]); unsaved.current.shift(); }
-      setPendingEvents(queue.current.list(bookId).reduce((sum, row) => sum + row.batch.events.length, 0));
-      const hadPending = queue.current.list(bookId).length > 0;
-      await queue.current.flush(bookId);
-      if (epoch.current === token && hadPending) setEventRevision((value) => value + 1);
-      return !unsaved.current.length && !queue.current.list(bookId).length;
-    } catch {
-      if (epoch.current === token) setEventError(unsaved.current.length ? "学习记录尚未保存到本地，请保留页面并重试。" : "学习记录已保留在本地，尚未同步到书库。可稍后重试。");
-      return false;
-    } finally {
-      if (epoch.current === token) {
-        try { setPendingEvents(unsaved.current.length + queue.current.list(bookId).reduce((sum, row) => sum + row.batch.events.length, 0)); }
-        catch { setEventError("无法读取本地待同步记录，请保留页面并重试。"); }
-        setSyncing(false);
-      }
-    }
-  }
-
   useEffect(() => {
     epoch.current++; lifetime.current = new AbortController(); initializedMessages.current = false;
-    setBook(null); setMessages([]); setBefore(null); setLoading(true); setError(""); setFeedbackError("");
+    setBook(null); setMessages([]); setBefore(null); setLoading(true); setError("");
     setChapter(null); setProgress(""); setEvents([]); setStarting(false); startLock.current = false;
-    void refresh(); void flushEvents();
+    void refresh();
     return () => { epoch.current++; lifetime.current?.abort(); watcher.current?.(); watchedId.current = ""; };
     // A book's lifetime intentionally owns its initial recovery and callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,7 +110,10 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
     return startExecution(async () => {
       if (resume) books.clearUnconfirmedSubmission(bookId);
       return resume ? books.resumeBookTurn(bookId) : books.startBookTurn(bookId,
-        generate ? { message, required_output: "book" } : { message });
+        generate ? {
+          message, required_output: "book",
+          ...(book?.chapters.length ? { chapter_action: "append_one", expected_book_revision: book.book_revision } as const : {}),
+        } : { message });
     });
   }
 
@@ -161,27 +132,6 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
     } finally { if (epoch.current === token) { startLock.current = false; setStarting(false); } }
   }
 
-  async function useLearningFeedback(append: boolean) {
-    if (!book || !selected || execution.pending || execution.turn?.status === "running" || unconfirmed) return false;
-    const { chapter_id, version } = selected;
-    if (append && book.chapters.at(-1)?.chapter_id !== chapter_id) return false;
-    setFeedbackError("");
-    return startExecution(async (token) => {
-      const synced = await flushEvents();
-      if (epoch.current !== token) return null;
-      if (!synced) throw new ProtocolError("feedback_unsynced");
-      const view = await books.getLearningFeedback(bookId, chapter_id, version, lifetime.current?.signal);
-      if (epoch.current !== token) return null;
-      if (append && (!view.is_current_version || view.book_revision !== book.book_revision)) throw new ProtocolError("feedback_source_changed");
-      if (unsaved.current.length || queue.current.list(bookId).length) throw new ProtocolError("feedback_unsynced");
-      return books.startBookTurn(bookId, {
-        message: append ? "请结合本章作答和反馈，保留已有章节，只新增下一章。先简述你准备怎样调整。"
-          : "请整理本章的作答和反馈，说明你的判断与建议，可以更新 Note 和路线。暂不新增或重写章节。",
-        learning_feedback: { chapter_id, chapter_version: version, through_seq: view.through_seq },
-        ...(append ? { required_output: "book", chapter_action: "append_one", expected_book_revision: view.book_revision } as const : {}),
-      });
-    }, setFeedbackError);
-  }
 
   async function cancel() {
     const turn = execution.turn;
@@ -246,19 +196,9 @@ export function useBookWorkspace(bookId: string, requestedChapter?: string) {
       setError(""); await refresh(); return true;
     } catch (failure) { if (epoch.current === token) { setError(errorText(failure)); void refresh(); } return false; }
   }
-  function recordEvent(draft: LearningEventDraft) {
-    let event: LearningEvent;
-    if (isInteractionLearningEventType(draft.type)) event = createLearningEvent({ type: draft.type, chapterId: draft.chapter_id,
-      chapterVersion: draft.chapter_version, interactionId: draft.interaction_id, attempt: draft.attempt, payload: draft.payload });
-    else if (isChapterLearningEventType(draft.type)) event = createLearningEvent({ type: draft.type, chapterId: draft.chapter_id, chapterVersion: draft.chapter_version, payload: draft.payload });
-    else return;
-    unsaved.current.push(event); void flushEvents();
-  }
-
   return { book, messages, before, execution, loading, starting, error, setError, progress, events, connected, unconfirmed,
-    chapter, chapterError, chapterLoading, selected, pendingEvents, eventError, syncing, eventRevision,
-    busy: starting || execution.turn?.status === "running", refresh, send, cancel, answerQuestion, endQuestion, loadOlder, saveGoal, recordEvent, flushEvents,
-    useLearningFeedback, feedbackError,
+    chapter, chapterError, chapterLoading, selected,
+    busy: starting || execution.turn?.status === "running", refresh, send, cancel, answerQuestion, endQuestion, loadOlder, saveGoal,
     reloadChapter: () => setChapterAttempt((value) => value + 1),
     acknowledgeSubmission: () => { books.clearUnconfirmedSubmission(bookId); setUnconfirmed(false); } };
 }
