@@ -18,6 +18,14 @@ from chapterflow.authoring.models import InteractiveArtifact
 _RENDER_ORIGIN = "https://render.invalid/"
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BUNDLE_SCRIPT = _REPO_ROOT / "checks" / "book_eval" / "bundle.cjs"
+_EXCALIDRAW_TEMPLATE = (
+    _REPO_ROOT
+    / "chapterflow"
+    / "skills"
+    / "excalidraw-diagram-skill"
+    / "references"
+    / "render_template.html"
+)
 
 
 def _import_async_playwright() -> Any:
@@ -551,12 +559,88 @@ class PlaywrightRenderWorker:
         await page.goto(_RENDER_ORIGIN)
         return context, page
 
+    async def _render_excalidraw_diagram(
+        self,
+        artifact: InteractiveArtifact,
+        out_dir: Path,
+    ) -> RenderResult:
+        """Render an Excalidraw diagram offline via the bundled local renderer."""
+        async_playwright = _import_async_playwright()
+        await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
+        light_png = out_dir / "light.png"
+        dark_png = out_dir / "dark.png"
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+
+        if not _EXCALIDRAW_TEMPLATE.is_file():
+            page_errors.append(f"Missing local Excalidraw template: {_EXCALIDRAW_TEMPLATE}")
+            return RenderResult(
+                light_png=light_png,
+                dark_png=dark_png,
+                console_errors=console_errors,
+                page_errors=page_errors,
+            )
+
+        payload = artifact.diagram_json or {}
+        async with async_playwright() as driver:
+            browser = await self._launch_browser(driver)
+            try:
+                ctx = await browser.new_context(
+                    viewport={"width": 1600, "height": 1200},
+                    device_scale_factor=2,
+                )
+                page = await ctx.new_page()
+                page.on(
+                    "console",
+                    lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+                )
+                page.on("pageerror", lambda err: page_errors.append(str(err)))
+                try:
+                    await page.goto(_EXCALIDRAW_TEMPLATE.resolve().as_uri(), wait_until="load")
+                    await page.wait_for_function("() => window.__moduleReady === true", timeout=15000)
+
+                    light_res = await page.evaluate("(d) => window.renderDiagram(d)", payload)
+                    if isinstance(light_res, dict) and not light_res.get("success", True):
+                        page_errors.append(str(light_res.get("error") or "Excalidraw render failed"))
+                    await page.wait_for_timeout(200)
+                    svg_loc = page.locator("#root svg")
+                    if await svg_loc.count() > 0:
+                        await svg_loc.screenshot(path=light_png)
+                    else:
+                        await page.screenshot(path=light_png, full_page=True)
+
+                    dark_payload = dict(payload)
+                    dark_app_state = dict(dark_payload.get("appState") or {})
+                    dark_app_state["exportWithDarkMode"] = True
+                    dark_app_state["viewBackgroundColor"] = "#181d24"
+                    dark_payload["appState"] = dark_app_state
+                    await page.evaluate("(d) => window.renderDiagram(d)", dark_payload)
+                    await page.wait_for_timeout(200)
+                    if await svg_loc.count() > 0:
+                        await svg_loc.screenshot(path=dark_png)
+                    else:
+                        await page.screenshot(path=dark_png, full_page=True)
+                finally:
+                    await ctx.close()
+            finally:
+                await browser.close()
+
+        return RenderResult(
+            light_png=light_png,
+            dark_png=dark_png,
+            console_errors=console_errors,
+            page_errors=page_errors,
+        )
+
     async def render_interactive(
         self,
         artifact: InteractiveArtifact,
         out_dir: Path,
     ) -> RenderResult:
-        """Render a simulator or scenario in light/dark modes and run synthetic smoke interactions."""
+        """Render a diagram, animation, simulator, or scenario in light/dark modes."""
+        if artifact.kind == "diagram":
+            return await self._render_excalidraw_diagram(artifact, out_dir)
+
         async_playwright = _import_async_playwright()
 
         await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
@@ -567,6 +651,9 @@ class PlaywrightRenderWorker:
         interaction_events: list[dict[str, Any]] = []
 
         use_ui_bundle = artifact.kind == "scenario" and self.ui_bundle_loader is not None
+        use_sandbox_iframe = artifact.kind == "simulator" or (
+            artifact.kind == "animation" and bool(artifact.html and artifact.html.strip())
+        )
         if use_ui_bundle:
             assert self.ui_bundle_loader is not None
             assets = await asyncio.to_thread(self.ui_bundle_loader)
@@ -583,7 +670,7 @@ class PlaywrightRenderWorker:
                 "</script></body></html>"
             )
             scenario_pkg = _build_scenario_chapter_package(artifact)
-        elif artifact.kind == "simulator":
+        elif use_sandbox_iframe:
             assets = {}
             html_body = build_simulator_harness_html(artifact)
             scenario_pkg = None
@@ -621,7 +708,7 @@ class PlaywrightRenderWorker:
                     await page.evaluate("document.fonts.ready")
                     await page.screenshot(path=light_png, full_page=True, animations="disabled")
 
-                    if artifact.kind == "simulator":
+                    if use_sandbox_iframe:
                         frame = page.frame(name="cf-simulator-frame")
                         if frame is not None:
                             await _smoke_interact_in_scope(frame)

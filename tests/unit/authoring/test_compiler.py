@@ -230,8 +230,8 @@ def test_assemble_and_compile_remotion_animation_artifact() -> None:
     from chapterflow.authoring.stages.interactive import _interactive_system_prompt
 
     prompt = _interactive_system_prompt()
-    assert "remotion-best-practices" in prompt
-    assert "remotion-video-director" in prompt
+    assert "excalidraw-diagram-skill" in prompt
+    assert "visual-explainer" in prompt
 
     script = _make_script()
     script.interactions = [
@@ -322,3 +322,92 @@ def test_assemble_and_compile_remotion_animation_artifact() -> None:
     assert len(anim_elements) == 1
     assert anim_elements[0]["props"]["style"] == "terminal"
     assert len(anim_elements[0]["props"]["scenes"]) == 1
+
+
+def test_assemble_and_compile_excalidraw_diagram_and_svg_animation() -> None:
+    script = _make_script()
+    script.interactions = [
+        InteractiveSpec(
+            component_id="diag1",
+            section_id="s1",
+            kind="diagram",
+            placement="after_explain",
+            title="ReAct Loop Overview",
+            prompt_goal="Show Thought -> Action -> Observation cycle",
+            initial_state={},
+            controls=[],
+            expected_insight="Observation feeds back into context",
+            telemetry_fields=[],
+        ),
+        InteractiveSpec(
+            component_id="anim_svg",
+            section_id="s2",
+            kind="animation",
+            placement="after_explain",
+            title="Observation Backfill Stepper",
+            prompt_goal="Step through Round 1 and Round 2",
+            initial_state={},
+            controls=["play", "next"],
+            expected_insight="Round 2 decision changes after Observation",
+            telemetry_fields=[],
+        ),
+    ]
+    drafts = {
+        "s1": SectionDraft(
+            section_id="s1",
+            title="S1",
+            markdown="Intro.\n\n{{interaction:diag1}}",
+            summary_for_next="next",
+            interaction_anchors=["diag1"],
+        ),
+        "s2": SectionDraft(
+            section_id="s2",
+            title="S2",
+            markdown="Trace.\n\n{{interaction:anim_svg}}",
+            summary_for_next="next",
+            interaction_anchors=["anim_svg"],
+        ),
+        "s3": SectionDraft(
+            section_id="s3",
+            title="S3",
+            markdown="Wrap up",
+            summary_for_next="done",
+            interaction_anchors=[],
+        ),
+    }
+    artifacts = {
+        "diag1": InteractiveArtifact(
+            component_id="diag1",
+            kind="diagram",
+            html=None,
+            diagram_json={"type": "excalidraw", "version": 2, "elements": [{"id": "e1", "type": "rectangle"}]},
+            scenario_dsl=None,
+            animation_spec=None,
+            telemetry_schema={"fields": []},
+            verification_passed=True,
+            issues=[],
+            image_urls=["data:image/png;base64,iVBORw0KGgo="],
+        ),
+        "anim_svg": InteractiveArtifact(
+            component_id="anim_svg",
+            kind="animation",
+            html="<svg><circle cx='10' cy='10' r='5'/></svg>",
+            diagram_json=None,
+            scenario_dsl=None,
+            animation_spec=None,
+            telemetry_schema={"fields": []},
+            verification_passed=True,
+            issues=[],
+        ),
+    }
+
+    candidate = assemble_candidate_chapter(script, drafts, artifacts)
+    compiled = compile_candidate_package(candidate, chapter_script=script)
+    elems = compiled["render_spec"]["elements"]
+    img_els = [el for el in elems.values() if el["type"] == "Image"]
+    demo_els = [el for el in elems.values() if el["type"] == "InteractiveDemo"]
+    assert len(img_els) == 1
+    assert img_els[0]["props"]["src"].startswith("data:image/png;base64,")
+    assert len(demo_els) == 1
+    assert "<svg>" in demo_els[0]["props"]["html"]
+    assert validate_chapter({**compiled, "chapter_id": "ch-01", "version": 1}) == []

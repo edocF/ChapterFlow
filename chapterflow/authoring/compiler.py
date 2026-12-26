@@ -222,6 +222,7 @@ def _convert_v2_block(
         }
 
     if block_type in {
+        "InteractiveDiagram",
         "InteractiveSimulator",
         "InteractiveScenario",
         "InteractiveAnimation",
@@ -243,8 +244,33 @@ def _convert_v2_block(
                 "children": [],
             }
 
-        is_animation = block_type in {"InteractiveAnimation", "RemotionAnimation"} or (
-            block.get("kind") == "animation" and isinstance(block.get("animation_spec"), dict)
+        is_diagram = block_type == "InteractiveDiagram" or block.get("kind") == "diagram"
+        if is_diagram:
+            image_urls = block.get("image_urls")
+            first_url = (
+                str(image_urls[0]).strip()
+                if isinstance(image_urls, list) and image_urls and isinstance(image_urls[0], str)
+                else ""
+            )
+            if _is_valid_uri(first_url):
+                img_props: dict[str, Any] = {
+                    "src": first_url,
+                    "alt": title,
+                    "aspect": "wide",
+                }
+                desc = str(block.get("description") or "").strip()
+                if desc:
+                    img_props["caption"] = desc[:600]
+                return {"type": "Image", "props": img_props, "children": []}
+
+        has_html_animation = (
+            block.get("kind") == "animation"
+            and isinstance(block.get("html"), str)
+            and bool(block["html"].strip())
+        )
+        is_animation = (not has_html_animation) and (
+            block_type in {"InteractiveAnimation", "RemotionAnimation"}
+            or (block.get("kind") == "animation" and isinstance(block.get("animation_spec"), dict))
         )
         if is_animation:
             anim_spec = (
@@ -497,7 +523,9 @@ def _build_interactive_block(
         if artifact is not None
         else (spec.kind if spec is not None else "simulator")
     )
-    if kind == "simulator":
+    if kind == "diagram":
+        block_type = "InteractiveDiagram"
+    elif kind == "simulator":
         block_type = "InteractiveSimulator"
     elif kind == "animation":
         block_type = "InteractiveAnimation"
@@ -511,13 +539,22 @@ def _build_interactive_block(
     }
     if spec is not None:
         block["placement"] = spec.placement
+        if spec.expected_insight.strip():
+            block["description"] = spec.expected_insight.strip()
     if artifact is not None:
-        if artifact.kind == "simulator":
+        if artifact.kind == "diagram":
+            block["diagram_json"] = artifact.diagram_json
+            if artifact.html is not None:
+                block["html"] = artifact.html
+        elif artifact.kind == "simulator":
             block["html"] = artifact.html
             if artifact.scenario_dsl is not None:
                 block["scenario_dsl"] = artifact.scenario_dsl
         elif artifact.kind == "animation":
-            block["animation_spec"] = artifact.animation_spec
+            if artifact.html is not None:
+                block["html"] = artifact.html
+            if artifact.animation_spec is not None:
+                block["animation_spec"] = artifact.animation_spec
         else:
             block["scenario_dsl"] = artifact.scenario_dsl
             if artifact.html is not None:

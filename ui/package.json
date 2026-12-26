@@ -13,6 +13,7 @@
     "contract:check": "node scripts/export-chapter-contract.mjs --check"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "@json-render/core": "0.21.0",
     "@json-render/react": "0.21.0",
     "@remotion/player": "^4.0.551",

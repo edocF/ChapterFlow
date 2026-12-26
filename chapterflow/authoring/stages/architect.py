@@ -31,21 +31,18 @@ from chapterflow.authoring.stage_agent import (
 from chapterflow.runtime.events import ProgressCallback
 
 _ARCHITECT_SYSTEM_PROMPT = (
-    "You are the Pedagogical Architect. Plan a self-contained technical tutorial. Each section advances a concrete problem, explanation or implementation. Where relevant plan reproducible code, expected output and one important failure case. Use the stated audience and the existing project context.\n"
+    "You are the Pedagogical Architect. Plan a clear, intuition-first technical tutorial for human readers—primarily prose, mental models, visual diagrams/animations, and concise pseudocode (not a bloated code lab). Use the stated audience and project context.\n"
     "Do NOT write chapter prose. Output ONLY a valid ChapterScript JSON object.\n"
     "Design rules:\n"
     "1. Break the chapter into 3 to 5 progressive sections (SectionSpec), each with:\n"
     "   - section_id, title, entry_state (learner's starting mental state),\n"
-    "     conflict (cognitive tension or question), target_leap (capability gained),\n"
-    "     hook (transition to next section), and key_takeaway_anchors.\n"
-    "2. Define ONE unified running_example and ONE glossary used across the entire chapter.\n"
-    "3. Plan zero to two interactive components where a static example would be insufficient (InteractiveSpec), auto-selected by knowledge type:\n"
-    '   - kind="simulator" for hands-on parameter experiments, live sandboxes, '
-    "and user-driven state manipulation;\n"
-    '   - kind="animation" for Remotion frame-driven motion-graphics explainers, '
-    "step-by-step data flows, architecture walkthroughs, and timeline transitions;\n"
-    '   - kind="scenario" for judgment, trade-offs, troubleshooting, multi-step decisions.\n'
-    "   Every interaction's section_id must match one of the chapter's sections.\n"
+    "     conflict (cognitive tension or question), target_leap (one concise reader-facing takeaway sentence—never internal author rubrics),\n"
+    "     hook (transition to next section), and key_takeaway_anchors (keep the whole chapter to 3-5 memorable takeaways).\n"
+    "2. Define ONE relatable, self-evident running_example (grounded in everyday intuition rather than arbitrary business rules) and ONE glossary used across the chapter.\n"
+    "3. Plan zero to two restrained, inline visual components that clarify mechanisms without stealing focus from the prose (InteractiveSpec):\n"
+    '   - kind="diagram" for hand-drawn Excalidraw static diagrams (architecture, loop, data flow, before/after comparison);\n'
+    '   - kind="animation" for compact inline HTML+SVG step-by-step visual explainer animations (state transitions, loops, growing context, with simple Play/Pause/Prev/Next controls only—never full-page posters or complex interactive forms/quizzes).\n'
+    "   Every component's section_id must match one of the chapter's sections.\n"
     "   Specify placement ('before_explain' or 'after_explain'), title, prompt_goal,\n"
     "   initial_state, controls and expected_insight. Use an empty telemetry_fields list.\n"
     "Output ONLY valid JSON matching the ChapterScript schema:\n"
@@ -69,7 +66,7 @@ _ARCHITECT_SYSTEM_PROMPT = (
     "    {\n"
     '      "component_id": "string",\n'
     '      "section_id": "string",\n'
-    '      "kind": "simulator" | "scenario" | "animation",\n'
+    '      "kind": "diagram" | "animation",\n'
     '      "placement": "before_explain" | "after_explain",\n'
     '      "title": "string",\n'
     '      "prompt_goal": "string",\n'

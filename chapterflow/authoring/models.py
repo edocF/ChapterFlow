@@ -80,11 +80,11 @@ class SectionSpec(BaseModel):
 
 
 class InteractiveSpec(BaseModel):
-    """Specification for an embedded simulator, decision scenario, or Remotion animation."""
+    """Specification for an embedded Excalidraw diagram, visual animation, or legacy interactive."""
 
     component_id: str
     section_id: str
-    kind: Literal["simulator", "scenario", "animation"]
+    kind: Literal["diagram", "animation", "simulator", "scenario"]
     placement: Literal["before_explain", "after_explain"]
     title: str
     prompt_goal: str
@@ -132,13 +132,14 @@ class SectionDraft(BaseModel):
 
 
 class InteractiveArtifact(BaseModel):
-    """Stage 3B build and verification output for one interactive component."""
+    """Stage 3B build and verification output for one visual or interactive component."""
 
     component_id: str
-    kind: Literal["simulator", "scenario", "animation"]
+    kind: Literal["diagram", "animation", "simulator", "scenario"]
     html: str | None
     scenario_dsl: dict[str, Any] | None
     animation_spec: dict[str, Any] | None = None
+    diagram_json: dict[str, Any] | None = None
     telemetry_schema: dict[str, Any]
     verification_passed: bool
     issues: list[str]

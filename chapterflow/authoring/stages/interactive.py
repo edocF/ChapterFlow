@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import re
 from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from pathlib import Path
@@ -37,44 +39,38 @@ _MAX_REPAIR_ROUNDS = 2
 _SKILLS_ROOT = Path(__file__).resolve().parents[2] / "skills"
 
 _INTERACTIVE_SYSTEM_PROMPT = (
-    "You are the InteractiveSpecialist for an interactive technical textbook.\n"
-    "Build one verified interactive component matching the provided InteractiveSpec.\n"
+    "You are the InteractiveSpecialist for a modern Chinese technical book.\n"
+    "Build one verified, restrained inline visual component matching the provided InteractiveSpec.\n"
+    "Keep visuals compact and supportive of the prose—never build a full-page poster or a complex form/quiz.\n"
     "Rules:\n"
-    '1. If kind == "scenario": emit declarative JSON in "scenario_dsl" containing\n'
-    '   "steps" (with "id", "prompt", "options" -> [{"id", "label", "next_state",\n'
-    '   "feedback"}]) and "summary", with "html": null, "animation_spec": null, and\n'
-    '   "telemetry_schema" matching spec.telemetry_fields (rendered by the trusted host React component).\n'
-    '2. If kind == "animation": emit a Remotion Player declarative "animation_spec" JSON\n'
-    "   following the installed Remotion Best Practices & Remotion Video Director skills:\n"
-    "   - Frame-driven timing ONLY (durations in frames at fps=30, e.g. 90 frames = 3s;\n"
-    "     never rely on CSS transitions or async timers).\n"
-    "   - Choose a visual style from remotion-video-director:\n"
-    '     "minimal" (one idea per frame, high contrast), "data" (navy, metrics & flow),\n'
-    '     "narrative" (warm editorial), or "terminal" (code/engineering).\n'
-    '   - Provide 2 to 6 paced "scenes", each with "id", "title", "duration_frames" (30..300),\n'
-    '     "caption", "transition" ("cut" | "fade" | "slide"), and "elements" (each with\n'
-    '     "id", "kind": "heading"|"text"|"badge"|"code"|"box"|"arrow"|"metric"|"list",\n'
-    '     "content", optional "subtext", optional "x"/"y" 0..100, "enter_frame" >= 0,\n'
-    '     "motion": "fade"|"slide_up"|"scale_spring"|"typewriter"|"highlight",\n'
-    '     "tone": "default"|"accent"|"success"|"warning"|"danger"|"muted").\n'
-    '   - Set "html": null, "scenario_dsl": null, and "telemetry_schema" matching spec.telemetry_fields.\n'
-    '3. If kind == "simulator": emit self-contained "html" (HTML/CSS/JS) using CSS theme\n'
-    "   variables (--cf-bg, --cf-fg, --cf-accent), responsive layout, and controls\n"
-    '   that visibly change the example, with "scenario_dsl": null,\n'
-    '   "animation_spec": null, and no external network dependencies.\n'
-    "4. If image_search or inspect_image tools are provided and visuals help the component,\n"
-    "   use them and record shortlisted URLs in image_urls.\n"
-    "5. Do NOT call inspect_render_image during initial generation (no screenshots exist yet).\n"
+    '1. If kind == "diagram": emit a valid Excalidraw JSON object in "diagram_json"\n'
+    '   following the installed excalidraw-diagram-skill ({"type": "excalidraw", "version": 2,\n'
+    '   "elements": [...], "appState": {"viewBackgroundColor": "#ffffff"}}):\n'
+    "   - Argue visually with clear spatial hierarchy, concrete short labels, and zero overlapping text.\n"
+    "   - Keep the diagram focused and compact so it reads cleanly as an inline textbook figure.\n"
+    '   - Set "html": null, "scenario_dsl": null, "animation_spec": null, and "telemetry_schema": {"fields": []}.\n'
+    '2. If kind == "animation": emit a compact, self-contained inline HTML+SVG visual animation in "html"\n'
+    "   following the installed visual-explainer editorial craft:\n"
+    "   - Single compact figure widget (fits cleanly within ~760-820px width and ~420-560px height, no scrollbars,\n"
+    "     no scroll-reveal hiding, NOT a multi-screen full-page poster).\n"
+    "   - Use custom SVG diagrams, active node highlights, animated path pulses, or synchronized state panels.\n"
+    "   - Provide ONLY clean playback controls (Play/Pause, Prev/Next, step dots, and at most one optional mode toggle).\n"
+    "   - Inherit host theme variables (--cf-bg, --cf-fg, --cf-accent, --cf-border) so light and dark modes both look crisp.\n"
+    "   - Zero external network dependencies (no CDN links, no external fonts or scripts).\n"
+    '   - Set "diagram_json": null, "scenario_dsl": null, "animation_spec": null, and "telemetry_schema": {"fields": []}.\n'
+    '3. For legacy kind == "simulator" or kind == "scenario": keep backward-compatible output in "html" or "scenario_dsl".\n'
+    "4. Do NOT call inspect_render_image during initial generation (no screenshots exist yet).\n"
     "   ONLY call inspect_render_image during render self-repair when explicit screenshot file\n"
     "   paths (light_png / dark_png) are provided in the repair prompt.\n"
-    "6. Output ONLY a valid InteractiveArtifact JSON object:\n"
+    "5. Output ONLY a valid InteractiveArtifact JSON object:\n"
     "   {\n"
     '     "component_id": "string",\n'
-    '     "kind": "simulator" | "scenario" | "animation",\n'
+    '     "kind": "diagram" | "animation",\n'
     '     "html": "string | null",\n'
-    '     "scenario_dsl": {"steps": [...]} | null,\n'
-    '     "animation_spec": {"fps": 30, "width": 960, "height": 540, "style": "minimal", "scenes": [...]} | null,\n'
-    '     "telemetry_schema": {"fields": ["string"]},\n'
+    '     "diagram_json": {"type": "excalidraw", "version": 2, "elements": [...]} | null,\n'
+    '     "scenario_dsl": null,\n'
+    '     "animation_spec": null,\n'
+    '     "telemetry_schema": {"fields": []},\n'
     '     "verification_passed": false,\n'
     '     "issues": [],\n'
     '     "image_urls": []\n'
@@ -83,34 +79,52 @@ _INTERACTIVE_SYSTEM_PROMPT = (
 
 
 @lru_cache(maxsize=1)
-def _load_remotion_skill_context() -> str:
-    """Load concise static Remotion skill guidance from installed chapterflow/skills."""
+def _load_visual_skills_context() -> str:
+    """Load concise static visual skill guidance from installed chapterflow/skills."""
     sections: list[str] = []
     skill_files = (
         (
-            "remotion-best-practices",
-            _SKILLS_ROOT / "remotion-best-practices" / "remotion-markup" / "timing.md",
+            "excalidraw-diagram-skill",
+            _SKILLS_ROOT / "excalidraw-diagram-skill" / "SKILL.md",
+            1600,
         ),
         (
-            "remotion-video-director",
-            _SKILLS_ROOT / "remotion-video-director" / "references" / "remotion-patterns.md",
+            "excalidraw-color-palette",
+            _SKILLS_ROOT / "excalidraw-diagram-skill" / "references" / "color-palette.md",
+            1200,
+        ),
+        (
+            "excalidraw-json-schema",
+            _SKILLS_ROOT / "excalidraw-diagram-skill" / "references" / "json-schema.md",
+            1400,
+        ),
+        (
+            "visual-explainer",
+            _SKILLS_ROOT / "visual-explainer" / "SKILL.md",
+            1600,
+        ),
+        (
+            "visual-explainer-style",
+            _SKILLS_ROOT / "visual-explainer" / "references" / "style-guide.md",
+            1200,
         ),
     )
-    for label, path in skill_files:
+    for label, path, max_chars in skill_files:
         if path.is_file():
-            excerpt = path.read_text(encoding="utf-8").strip()[:1200]
+            excerpt = path.read_text(encoding="utf-8").strip()[:max_chars]
             if excerpt:
                 sections.append(f"[{label} ({path.name})]\n{excerpt}")
     if not sections:
         return ""
     return (
-        "\n\nInstalled Remotion Skills Reference (apply to kind='animation' and motion pacing):\n"
+        "\n\nInstalled Visual Skills Reference (apply excalidraw-diagram-skill to kind='diagram' "
+        "and visual-explainer craft to kind='animation'):\n"
         + "\n\n".join(sections)
     )
 
 
 def _interactive_system_prompt() -> str:
-    return _INTERACTIVE_SYSTEM_PROMPT + _load_remotion_skill_context()
+    return _INTERACTIVE_SYSTEM_PROMPT + _load_visual_skills_context()
 
 
 def _subthread_id(base: str, suffix: str) -> str:
@@ -207,25 +221,43 @@ def _parse_interactive_artifact(raw_text: str, *, spec: InteractiveSpec) -> Inte
     normalized.setdefault("html", None)
     normalized.setdefault("scenario_dsl", None)
     normalized.setdefault("animation_spec", None)
+    normalized.setdefault("diagram_json", None)
     normalized.setdefault("telemetry_schema", {"fields": list(spec.telemetry_fields)})
     normalized.setdefault("verification_passed", False)
     normalized.setdefault("issues", [])
     normalized.setdefault("image_urls", [])
 
+    if isinstance(normalized.get("html"), str):
+        m = re.search(r"```html\s*([\s\S]*?)```", normalized["html"], flags=re.IGNORECASE)
+        if m:
+            normalized["html"] = m.group(1).strip()
+
     artifact = InteractiveArtifact.model_validate(normalized)
+    if artifact.kind == "diagram":
+        elements = (
+            artifact.diagram_json.get("elements")
+            if isinstance(artifact.diagram_json, dict)
+            else None
+        )
+        if not isinstance(elements, list) or not elements:
+            raise ValueError(
+                "Diagram InteractiveArtifact requires 'diagram_json' with non-empty 'elements'"
+            )
     if artifact.kind == "simulator" and not (artifact.html and artifact.html.strip()):
         raise ValueError("Simulator InteractiveArtifact requires non-empty 'html'")
     if artifact.kind == "scenario" and not isinstance(artifact.scenario_dsl, dict):
         raise ValueError("Scenario InteractiveArtifact requires a 'scenario_dsl' JSON object")
     if artifact.kind == "animation":
+        has_html = bool(artifact.html and artifact.html.strip())
         scenes = (
             artifact.animation_spec.get("scenes")
             if isinstance(artifact.animation_spec, dict)
             else None
         )
-        if not isinstance(scenes, list) or not scenes:
+        has_scenes = isinstance(scenes, list) and bool(scenes)
+        if not has_html and not has_scenes:
             raise ValueError(
-                "Animation InteractiveArtifact requires 'animation_spec' with non-empty 'scenes'"
+                "Animation InteractiveArtifact requires non-empty 'html' or 'animation_spec.scenes'"
             )
     return artifact
 
@@ -269,18 +301,27 @@ def _evaluate_render_result(artifact: InteractiveArtifact, res: RenderResult) ->
         issues.append(f"console_error: {err}")
     for err in res.page_errors:
         issues.append(f"page_error: {err}")
-    if artifact.kind == "scenario":
+    if artifact.kind == "diagram":
+        elements = (
+            artifact.diagram_json.get("elements")
+            if isinstance(artifact.diagram_json, dict)
+            else None
+        )
+        if not isinstance(elements, list) or not elements:
+            issues.append("Diagram JSON missing non-empty 'elements'")
+    elif artifact.kind == "scenario":
         steps = artifact.scenario_dsl.get("steps") if isinstance(artifact.scenario_dsl, dict) else None
         if not isinstance(steps, list) or not steps:
             issues.append("Scenario DSL missing non-empty 'steps'")
     elif artifact.kind == "animation":
+        has_html = bool(artifact.html and artifact.html.strip())
         scenes = (
             artifact.animation_spec.get("scenes")
             if isinstance(artifact.animation_spec, dict)
             else None
         )
-        if not isinstance(scenes, list) or not scenes:
-            issues.append("Animation spec missing non-empty 'scenes'")
+        if not has_html and (not isinstance(scenes, list) or not scenes):
+            issues.append("Animation missing non-empty 'html' or 'animation_spec.scenes'")
     elif not (artifact.html and artifact.html.strip()):
         issues.append("Simulator missing non-empty 'html'")
     return issues
@@ -460,9 +501,11 @@ def make_interactive_node(
 
             passed = False
             issues: list[str] = []
+            last_render_res: RenderResult | None = None
             for repair_round in range(_MAX_REPAIR_ROUNDS + 1):
                 render_dir = store.base_dir / "renders" / spec.component_id / f"round_{repair_round}"
                 render_res = await render_worker.render_interactive(artifact, render_dir)
+                last_render_res = render_res
                 issues = _evaluate_render_result(artifact, render_res)
                 if not issues:
                     passed = True
@@ -497,10 +540,22 @@ def make_interactive_node(
                     max_iterations=agent_spec.max_iterations,
                 )
 
+            image_urls = list(artifact.image_urls)
+            if (
+                passed
+                and artifact.kind == "diagram"
+                and last_render_res is not None
+                and last_render_res.light_png.is_file()
+            ):
+                png_b64 = base64.b64encode(last_render_res.light_png.read_bytes()).decode("ascii")
+                data_uri = f"data:image/png;base64,{png_b64}"
+                image_urls = [data_uri]
+
             final_artifact = artifact.model_copy(
                 update={
                     "verification_passed": passed,
                     "issues": [] if passed else issues,
+                    "image_urls": image_urls,
                 }
             )
             store.save_json(artifact_name, final_artifact)
